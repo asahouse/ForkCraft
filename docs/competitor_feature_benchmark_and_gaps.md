@@ -50,6 +50,7 @@
 
 | # | 改进项 | 状态 | 参考来源 | 落地说明 |
 | ---: | --- | --- | --- | --- |
+| **P0-0** | **首页三段式响应式侧边栏与流体网格（最高优）** | ✅ 已完成 | CodePen / HF Spaces | 宽屏（`>=1024px`）展开完整侧栏 → 中屏（`640–1023px`）缩为 56px 图标栏（悬停提示 + 可展开抽屉）→ 窄屏（`<640px`）完全隐藏侧栏仅留筛选图标按钮；右侧列表保持最大宽度，缩至单列 `1fr` 后不再挤压 |
 | **P0-1** | **补齐 `/api/v1/auth/me` 与 `POST /api/v1/auth/logout`** | ✅ 已完成 | HF Spaces / CodePen / Replit | 后端新增 `Me`/`Logout`，前端刷新自动水合登录态 |
 | **P0-2** | **顶栏登录后账户下拉菜单** | ✅ 已完成 | 全平台通用 | 展示昵称/邮箱/积分，提供「我的作品」「账号与密钥」「退出登录」 |
 | **P0-3** | **修复 BYOK `balance_after: 0` 误导** | ✅ 已完成 | OpenRouter | 后端返回真实余额；前端 BYOK 模式明确提示「走自有密钥，不扣平台积分」 |
@@ -73,7 +74,26 @@
 
 ---
 
-## 四、明确避免的反模式
+## 四、Qoder 5 分钟颗粒度微任务拆解（P1/P2 逐步执行清单）
+
+每个微任务严格限定 **1–2 个文件、5 分钟内可完成并可独立验收**，执行顺序遵循「派发 Qoder → 独立验 diff / 测试 / 构建 → 不合格打回 → 通过后收口」。
+
+| 编号 | 所属级别 | 微任务目标 | 涉及文件 | 验收标准（可自动化/可点击验证） |
+| --- | --- | --- | --- | --- |
+| `Q-01` | P1-3 | 后端 `GET /api/v1/public/explore` 增加 `q`（标题/摘要模糊搜索）与 `model` 过滤验证 | `backend/internal/repo/public.go` | `go test ./internal/repo/...` 通过；带 `?q=2048` / `?model=deepseek` 精确过滤 |
+| `Q-02` | P1-3 | 首页筛选栏新增轻量关键词搜索框（防抖 300ms）与来源模型下拉筛选 | `frontend/pages/index.vue` | 输入关键词/切换模型立即联动列表，无结果时显示清晰空态 |
+| `Q-03` | P1-4 | 后端新增 `ForkProject` 仓储方法（复制项目/节点/产物，记录 `forked_from_id`，默认 `private`） | `backend/internal/repo/projects.go` | 单测验证克隆后节点 `parent_id` 重映射正确、可见性固定为 `private` |
+| `Q-04` | P1-4 | 后端注册 `POST /api/v1/projects/{id}/fork` 接口（鉴权 + 仅允许公开或本人作品） | `backend/internal/handler/projects.go`、`backend/cmd/api/main.go` | 未登录返回 `401`；他人私有作品返回 `404`；成功返回新 `project_id` |
+| `Q-05` | P1-4 | 详情页「Fork 并换模型对比」接入真实 Fork 接口并跳转 `/studio/{newId}` | `frontend/pages/p/[slug].vue` | 登录点击后创建私有副本并进入对比实验室；未登录弹出登录框 |
+| `Q-06` | P2 | 详情页展示可溯源标签（「复刻自：原作品标题」链接） | `backend/internal/repo/public.go`、`frontend/pages/p/[slug].vue` | 被 Fork 的公开作品正确显示来源链接，未 Fork 不显示 |
+| `Q-07` | P2 | 递归 UI 巡检：检查 `/import`、`/settings`、`/my` 在 `375px` 手机端的溢出与表单对齐 | `frontend/pages/import.vue`、`settings.vue`、`my.vue` | 375px 宽度下无横向滚动条、按钮不换行错位 |
+| `Q-08` | P2 | 对比实验室 `studio/[id].vue` 中屏/窄屏下将左侧 `ContextPruner` 改为可折叠抽屉 | `frontend/pages/studio/[id].vue` | `<1024px` 默认折叠，点击图标按钮展开裁剪面板，主对比区保持宽敞 |
+| `Q-09` | P2 | 数据库与接口新增「退出所有设备」支持（JWT `token_version` 字段 + 迁移脚本） | `backend/migrations/`、`backend/internal/auth/` | 调用后旧 Cookie 立即返回 `401` |
+| `Q-10` | P2 | 战报卡片导出增加生成时间与模型参数摘要，避免过期战报误导 | `frontend/components/BattleCardExporter.vue` | 导出 PNG 右下角含日期与对比槽位说明 |
+
+---
+
+## 五、明确避免的反模式
 1. **不要把 `unlisted` 当作严格私有**：确保 `unlisted` 绝不进入 `/explore`、搜索结果或 `sitemap.xml`，且保持 `noindex`。
 2. **不要仅在前端清状态假登出**：必须由后端 `POST /api/v1/auth/logout` 清除 `HttpOnly` Cookie。
 3. **不要在 BYOK 模式下提示“0 积分”**：避免用户误以为需要充值才能使用自己的 Key。

@@ -75,6 +75,80 @@ const hotTags: { label: string; keyword: string }[] = [
   { label: '#效率工具', keyword: '看板' }
 ]
 
+const categoryRailIcons: Record<string, string[]> = {
+  all: ['M4 4h6v6H4z', 'M14 4h6v6h-6z', 'M4 14h6v6H4z', 'M14 14h6v6h-6z'],
+  html_app: [
+    'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z',
+    'M10 9l5 3-5 3z'
+  ],
+  doc_report: [
+    'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z',
+    'M14 2v6h6',
+    'M8 13h8',
+    'M8 17h5'
+  ],
+  image_gallery: [
+    'M3 5h18v14H3z',
+    'M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
+    'M21 15l-5-5L6 19'
+  ]
+}
+
+const modelRailIcon = [
+  'M7 7h10v10H7z',
+  'M9 3v4',
+  'M15 3v4',
+  'M9 17v4',
+  'M15 17v4',
+  'M3 9h4',
+  'M3 15h4',
+  'M17 9h4',
+  'M17 15h4'
+]
+
+const allModelsRailIcon = [
+  'M12 3l9 5-9 5-9-5z',
+  'M3 13l9 5 9-5',
+  'M3 17l9 4 9-4'
+]
+
+const tagRailIcon = ['M4 9h16', 'M4 15h16', 'M10 3L8 21', 'M16 3l-2 18']
+
+const slidersIcon = [
+  'M4 6h16',
+  'M9 4v4',
+  'M4 12h16',
+  'M15 10v4',
+  'M4 18h16',
+  'M11 16v4'
+]
+
+const funnelIcon = ['M22 3H2l8 9.46V19l4 2v-8.54L22 3z']
+
+const closeIcon = ['M6 6l12 12', 'M18 6L6 18']
+
+const drawerOpen = ref(false)
+
+function openDrawer() {
+  drawerOpen.value = true
+}
+
+function closeDrawer() {
+  drawerOpen.value = false
+}
+
+function onDrawerKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && drawerOpen.value) closeDrawer()
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onDrawerKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onDrawerKeydown)
+})
+
 const fallbackProjects: ExploreProject[] = [
   {
     id: 'demo-solar-system',
@@ -501,7 +575,7 @@ useSeoMeta({
 <template>
   <div class="fc-browse">
     <div class="fc-browse-layout">
-      <aside class="fc-sidebar" aria-label="作品筛选">
+      <aside class="fc-sidebar fc-sidebar-full" aria-label="作品筛选">
         <div class="fc-side-group">
           <h3>作品类型</h3>
           <ul class="fc-side-list">
@@ -572,6 +646,136 @@ useSeoMeta({
         </div>
       </aside>
 
+      <aside class="fc-side-rail" aria-label="作品筛选快捷栏">
+        <button
+          type="button"
+          class="fc-rail-btn fc-rail-expand"
+          title="展开筛选面板"
+          aria-label="展开筛选面板"
+          :aria-expanded="drawerOpen"
+          @click="openDrawer"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path v-for="d in slidersIcon" :key="d" :d="d" />
+          </svg>
+        </button>
+
+        <div class="fc-rail-divider" aria-hidden="true"></div>
+
+        <ul class="fc-rail-list">
+          <li v-for="cat in categories" :key="cat.key">
+            <button
+              type="button"
+              class="fc-rail-btn"
+              :class="{ active: activeCategory === cat.key }"
+              :title="cat.label"
+              :aria-label="cat.label"
+              :aria-pressed="activeCategory === cat.key"
+              @click="selectCategory(cat.key)"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path v-for="d in categoryRailIcons[cat.key]" :key="d" :d="d" />
+              </svg>
+            </button>
+          </li>
+        </ul>
+
+        <div class="fc-rail-divider" aria-hidden="true"></div>
+
+        <ul class="fc-rail-list">
+          <li>
+            <button
+              type="button"
+              class="fc-rail-btn"
+              :class="{ active: activeModelKey === '' }"
+              title="全部模型"
+              aria-label="全部模型"
+              :aria-pressed="activeModelKey === ''"
+              @click="activeModelKey = ''"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path v-for="d in allModelsRailIcon" :key="d" :d="d" />
+              </svg>
+            </button>
+          </li>
+          <li v-for="brand in MODEL_BRANDS" :key="brand.key">
+            <button
+              type="button"
+              class="fc-rail-btn"
+              :class="{ active: activeModelKey === brand.key }"
+              :title="brand.label"
+              :aria-label="`模型筛选：${brand.label}`"
+              :aria-pressed="activeModelKey === brand.key"
+              @click="selectModel(brand.key)"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path v-for="d in modelRailIcon" :key="d" :d="d" />
+              </svg>
+            </button>
+          </li>
+        </ul>
+
+        <div class="fc-rail-divider" aria-hidden="true"></div>
+
+        <ul class="fc-rail-list">
+          <li v-for="tag in hotTags" :key="tag.keyword">
+            <button
+              type="button"
+              class="fc-rail-btn"
+              :class="{ active: activeKeyword === tag.keyword }"
+              :title="tag.label"
+              :aria-label="`标签筛选：${tag.label}`"
+              :aria-pressed="activeKeyword === tag.keyword"
+              @click="selectTag(tag.keyword)"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path v-for="d in tagRailIcon" :key="d" :d="d" />
+              </svg>
+            </button>
+          </li>
+        </ul>
+      </aside>
+
       <main class="fc-browse-main">
         <div class="fc-browse-header">
           <div class="min-w-0">
@@ -609,6 +813,26 @@ useSeoMeta({
             @click="sortBy = option.key"
           >
             {{ option.label }}
+          </button>
+          <button
+            type="button"
+            class="fc-mobile-filter-btn"
+            title="展开筛选"
+            aria-label="展开筛选"
+            :aria-expanded="drawerOpen"
+            @click="openDrawer"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path v-for="d in funnelIcon" :key="d" :d="d" />
+            </svg>
           </button>
         </div>
 
@@ -728,13 +952,135 @@ useSeoMeta({
         </div>
       </main>
     </div>
+
+    <div v-if="drawerOpen" class="fc-drawer-root" role="dialog" aria-modal="true" aria-label="作品筛选面板">
+      <div class="fc-drawer-backdrop" @click="closeDrawer"></div>
+      <aside class="fc-drawer-panel">
+        <div class="fc-drawer-head">
+          <div class="min-w-0">
+            <p class="fc-drawer-title">筛选作品</p>
+            <p class="fc-drawer-sub">共 {{ displayedProjects.length }} 个作品</p>
+          </div>
+          <button
+            type="button"
+            class="fc-drawer-close"
+            title="关闭筛选"
+            aria-label="关闭筛选"
+            @click="closeDrawer"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path v-for="d in closeIcon" :key="d" :d="d" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="fc-drawer-body">
+          <div class="fc-side-group">
+            <h3>作品类型</h3>
+            <ul class="fc-side-list">
+              <li v-for="cat in categories" :key="cat.key">
+                <button
+                  type="button"
+                  class="fc-side-item"
+                  :class="{ active: activeCategory === cat.key }"
+                  @click="selectCategory(cat.key)"
+                >
+                  <span>{{ cat.label }}</span>
+                  <span class="fc-num text-[11px]">{{ categoryCounts[cat.key] || 0 }}</span>
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div class="fc-side-group">
+            <h3>实测模型</h3>
+            <ul class="fc-side-list">
+              <li>
+                <button
+                  type="button"
+                  class="fc-side-item"
+                  :class="{ active: activeModelKey === '' }"
+                  @click="activeModelKey = ''"
+                >
+                  <span>全部模型</span>
+                </button>
+              </li>
+              <li v-for="brand in MODEL_BRANDS" :key="brand.key">
+                <button
+                  type="button"
+                  class="fc-side-item"
+                  :class="{ active: activeModelKey === brand.key }"
+                  @click="selectModel(brand.key)"
+                >
+                  <span class="flex min-w-0 items-center gap-1.5">
+                    <img
+                      :src="brand.iconUrl"
+                      alt=""
+                      width="16"
+                      height="16"
+                      class="h-4 w-4 shrink-0 object-contain"
+                      loading="lazy"
+                    />
+                    <span class="truncate">{{ brand.label }}</span>
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div class="fc-side-group">
+            <h3>热门标签</h3>
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                v-for="tag in hotTags"
+                :key="tag.keyword"
+                type="button"
+                class="fc-tag-btn"
+                :class="{ active: activeKeyword === tag.keyword }"
+                @click="selectTag(tag.keyword)"
+              >
+                {{ tag.label }}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="fc-drawer-foot">
+          <button
+            v-if="hasActiveFilter"
+            type="button"
+            class="fc-btn fc-btn-secondary flex-1 px-3 py-1.5 text-xs"
+            @click="resetFilters"
+          >
+            重置筛选
+          </button>
+          <button type="button" class="fc-btn fc-btn-primary flex-1 px-3 py-1.5 text-xs" @click="closeDrawer">
+            完成
+          </button>
+        </div>
+      </aside>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.fc-browse {
+  overflow-x: hidden;
+}
+
 .fc-browse-layout {
-  display: grid;
-  grid-template-columns: 230px minmax(0, 1fr);
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
   min-height: calc(100vh - 50px);
 }
 
@@ -742,9 +1088,84 @@ useSeoMeta({
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding: 18px 16px;
+  padding: 18px 14px;
   background: #ffffff;
   border-right: 1px solid #e8e8e8;
+}
+
+.fc-sidebar-full {
+  flex: 0 0 220px;
+  width: 220px;
+  min-width: 0;
+}
+
+.fc-side-rail {
+  display: none;
+  flex: 0 0 56px;
+  width: 56px;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  background: #ffffff;
+  border-right: 1px solid #e8e8e8;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.fc-rail-btn {
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #606060;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.fc-rail-btn svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.fc-rail-btn:hover {
+  background: #f4f4f4;
+  color: #222222;
+}
+
+.fc-rail-btn.active {
+  background: #fff0f0;
+  color: #fa5c5c;
+}
+
+.fc-rail-expand {
+  border: 1px solid #e2e2e2;
+  background: #f7f7f7;
+}
+
+.fc-rail-list {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fc-rail-divider {
+  width: 24px;
+  height: 1px;
+  flex-shrink: 0;
+  background: #ececec;
 }
 
 .fc-side-group h3 {
@@ -817,6 +1238,7 @@ useSeoMeta({
 }
 
 .fc-browse-main {
+  flex: 1;
   min-width: 0;
   padding: 20px 24px 48px;
 }
@@ -862,13 +1284,46 @@ useSeoMeta({
   color: #ffffff;
 }
 
+.fc-mobile-filter-btn {
+  display: none;
+  width: 32px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  flex-shrink: 0;
+  border: 1px solid #dadada;
+  border-radius: 3px;
+  background: #ffffff;
+  color: #222222;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.fc-mobile-filter-btn svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.fc-mobile-filter-btn:hover {
+  border-color: #bcbcbc;
+  background: #fafafa;
+}
+
 .fc-work-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 18px;
+  min-width: 0;
+}
+
+.fc-work-grid > * {
+  min-width: 0;
 }
 
 .fc-work-card {
+  min-width: 0;
   overflow: visible;
   text-decoration: none;
   transition: transform 0.12s ease, box-shadow 0.12s ease;
@@ -947,34 +1402,136 @@ useSeoMeta({
   color: #888888;
 }
 
-@media (max-width: 1260px) {
-  .fc-work-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+.fc-drawer-root {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+}
+
+.fc-drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(20, 20, 20, 0.45);
+}
+
+.fc-drawer-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(300px, 86vw);
+  height: 100%;
+  background: #ffffff;
+  border-right: 1px solid #e8e8e8;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
+  animation: fc-drawer-in 0.18s ease-out;
+}
+
+@keyframes fc-drawer-in {
+  from {
+    opacity: 0.6;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 
-@media (max-width: 900px) {
-  .fc-browse-layout {
-    grid-template-columns: 1fr;
-  }
+.fc-drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid #e8e8e8;
+}
 
-  .fc-sidebar {
-    border-right: none;
-    border-bottom: 1px solid #e8e8e8;
+.fc-drawer-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #222222;
+}
+
+.fc-drawer-sub {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: #858585;
+}
+
+.fc-drawer-close {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #e2e2e2;
+  border-radius: 3px;
+  background: #ffffff;
+  color: #606060;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.fc-drawer-close svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.fc-drawer-close:hover {
+  background: #f4f4f4;
+  color: #222222;
+}
+
+.fc-drawer-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+}
+
+.fc-drawer-foot {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid #e8e8e8;
+  background: #ffffff;
+}
+
+@media (max-width: 1023px) {
+  .fc-sidebar-full {
+    display: none;
   }
 
   .fc-browse-main {
-    padding: 18px 16px 40px;
+    padding: 16px 16px 40px;
   }
 }
 
-@media (max-width: 820px) {
-  .fc-work-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (min-width: 640px) and (max-width: 1023px) {
+  .fc-side-rail {
+    display: flex;
   }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 639.98px) {
+  .fc-browse-main {
+    padding: 14px 12px 36px;
+  }
+
+  .fc-mobile-filter-btn {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 540px) {
   .fc-work-grid {
     grid-template-columns: 1fr;
   }
