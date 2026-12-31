@@ -114,18 +114,18 @@ const funnelIcon = ['M22 3H2l8 9.46V19l4 2v-8.54L22 3z']
 const closeIcon = ['M6 6l12 12', 'M18 6L6 18']
 
 const drawerOpen = ref(false)
-const railExpanded = ref(false)
+const sidebarMode = ref<'auto' | 'expanded' | 'collapsed'>('auto')
 
 function openDrawer() {
   drawerOpen.value = true
 }
 
 function expandRail() {
-  railExpanded.value = true
+  sidebarMode.value = 'expanded'
 }
 
 function collapseRail() {
-  railExpanded.value = false
+  sidebarMode.value = 'collapsed'
 }
 
 function closeDrawer() {
@@ -569,14 +569,18 @@ useSeoMeta({
 
 <template>
   <div class="fc-browse">
-    <div class="fc-browse-layout">
+    <div
+      class="fc-browse-layout"
+      :class="{
+        'is-sidebar-expanded': sidebarMode === 'expanded',
+        'is-sidebar-collapsed': sidebarMode === 'collapsed'
+      }"
+    >
       <aside
         class="fc-sidebar fc-sidebar-full"
-        :class="{ 'fc-sidebar-rail-expanded': railExpanded }"
         aria-label="作品筛选"
       >
         <button
-          v-if="railExpanded"
           type="button"
           class="fc-sidebar-collapse"
           title="收起为图标栏"
@@ -658,7 +662,6 @@ useSeoMeta({
 
       <aside
         class="fc-side-rail"
-        :class="{ 'fc-rail-hidden': railExpanded }"
         aria-label="作品筛选快捷栏"
       >
         <button
@@ -666,7 +669,7 @@ useSeoMeta({
           class="fc-rail-btn fc-rail-expand"
           title="展开筛选面板"
           aria-label="展开筛选面板"
-          :aria-expanded="railExpanded || drawerOpen"
+          :aria-expanded="sidebarMode === 'expanded' || drawerOpen"
           @click="expandRail"
         >
           <svg
@@ -1125,7 +1128,7 @@ useSeoMeta({
 }
 
 .fc-sidebar-collapse {
-  display: none;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   align-self: flex-start;
@@ -1518,7 +1521,17 @@ useSeoMeta({
   background: #ffffff;
 }
 
-@media (max-width: 1023px) {
+@media (min-width: 900px) {
+  .fc-browse-layout.is-sidebar-collapsed .fc-sidebar-full {
+    display: none;
+  }
+
+  .fc-browse-layout.is-sidebar-collapsed .fc-side-rail {
+    display: flex;
+  }
+}
+
+@media (max-width: 899.98px) {
   .fc-sidebar-full {
     display: none;
   }
@@ -1528,25 +1541,26 @@ useSeoMeta({
   }
 }
 
-@media (min-width: 640px) and (max-width: 1023px) {
+@media (min-width: 640px) and (max-width: 899.98px) {
   .fc-side-rail {
     display: flex;
   }
 
-  .fc-side-rail.fc-rail-hidden {
+  .fc-browse-layout.is-sidebar-expanded .fc-side-rail {
     display: none;
   }
 
-  .fc-sidebar-full.fc-sidebar-rail-expanded {
+  .fc-browse-layout.is-sidebar-expanded .fc-sidebar-full {
     display: flex;
-  }
-
-  .fc-sidebar-collapse {
-    display: inline-flex;
   }
 }
 
 @media (max-width: 639.98px) {
+  .fc-sidebar-full,
+  .fc-side-rail {
+    display: none;
+  }
+
   .fc-browse-main {
     padding: 14px 12px 36px;
   }
