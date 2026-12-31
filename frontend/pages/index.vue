@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MODEL_BRANDS, findModelBrand } from '~/utils/models'
+import { MODEL_BRANDS, findModelBrand, resolveModelBrand } from '~/utils/models'
 
 interface ExploreProject {
   id: string
@@ -94,25 +94,11 @@ const categoryRailIcons: Record<string, string[]> = {
   ]
 }
 
-const modelRailIcon = [
-  'M7 7h10v10H7z',
-  'M9 3v4',
-  'M15 3v4',
-  'M9 17v4',
-  'M15 17v4',
-  'M3 9h4',
-  'M3 15h4',
-  'M17 9h4',
-  'M17 15h4'
-]
-
 const allModelsRailIcon = [
   'M12 3l9 5-9 5-9-5z',
   'M3 13l9 5 9-5',
   'M3 17l9 4 9-4'
 ]
-
-const tagRailIcon = ['M4 9h16', 'M4 15h16', 'M10 3L8 21', 'M16 3l-2 18']
 
 const slidersIcon = [
   'M4 6h16',
@@ -128,9 +114,18 @@ const funnelIcon = ['M22 3H2l8 9.46V19l4 2v-8.54L22 3z']
 const closeIcon = ['M6 6l12 12', 'M18 6L6 18']
 
 const drawerOpen = ref(false)
+const railExpanded = ref(false)
 
 function openDrawer() {
   drawerOpen.value = true
+}
+
+function expandRail() {
+  railExpanded.value = true
+}
+
+function collapseRail() {
+  railExpanded.value = false
 }
 
 function closeDrawer() {
@@ -575,7 +570,22 @@ useSeoMeta({
 <template>
   <div class="fc-browse">
     <div class="fc-browse-layout">
-      <aside class="fc-sidebar fc-sidebar-full" aria-label="作品筛选">
+      <aside
+        class="fc-sidebar fc-sidebar-full"
+        :class="{ 'fc-sidebar-rail-expanded': railExpanded }"
+        aria-label="作品筛选"
+      >
+        <button
+          v-if="railExpanded"
+          type="button"
+          class="fc-sidebar-collapse"
+          title="收起为图标栏"
+          aria-label="收起为图标栏"
+          @click="collapseRail"
+        >
+          « 收起
+        </button>
+
         <div class="fc-side-group">
           <h3>作品类型</h3>
           <ul class="fc-side-list">
@@ -646,14 +656,18 @@ useSeoMeta({
         </div>
       </aside>
 
-      <aside class="fc-side-rail" aria-label="作品筛选快捷栏">
+      <aside
+        class="fc-side-rail"
+        :class="{ 'fc-rail-hidden': railExpanded }"
+        aria-label="作品筛选快捷栏"
+      >
         <button
           type="button"
           class="fc-rail-btn fc-rail-expand"
           title="展开筛选面板"
           aria-label="展开筛选面板"
-          :aria-expanded="drawerOpen"
-          @click="openDrawer"
+          :aria-expanded="railExpanded || drawerOpen"
+          @click="expandRail"
         >
           <svg
             viewBox="0 0 24 24"
@@ -732,48 +746,18 @@ useSeoMeta({
               :aria-pressed="activeModelKey === brand.key"
               @click="selectModel(brand.key)"
             >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path v-for="d in modelRailIcon" :key="d" :d="d" />
-              </svg>
+              <img
+                :src="resolveModelBrand(brand.label).iconUrl"
+                alt=""
+                width="18"
+                height="18"
+                class="fc-rail-model-icon h-[18px] w-[18px] object-contain"
+                loading="lazy"
+              />
             </button>
           </li>
         </ul>
 
-        <div class="fc-rail-divider" aria-hidden="true"></div>
-
-        <ul class="fc-rail-list">
-          <li v-for="tag in hotTags" :key="tag.keyword">
-            <button
-              type="button"
-              class="fc-rail-btn"
-              :class="{ active: activeKeyword === tag.keyword }"
-              :title="tag.label"
-              :aria-label="`标签筛选：${tag.label}`"
-              :aria-pressed="activeKeyword === tag.keyword"
-              @click="selectTag(tag.keyword)"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path v-for="d in tagRailIcon" :key="d" :d="d" />
-              </svg>
-            </button>
-          </li>
-        </ul>
       </aside>
 
       <main class="fc-browse-main">
@@ -1133,6 +1117,35 @@ useSeoMeta({
   display: block;
   width: 18px;
   height: 18px;
+}
+
+.fc-rail-model-icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+.fc-sidebar-collapse {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid #e2e2e2;
+  border-radius: 4px;
+  background: #f7f7f7;
+  color: #606060;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.fc-sidebar-collapse:hover {
+  background: #fff0f0;
+  border-color: #fa5c5c;
+  color: #fa5c5c;
 }
 
 .fc-rail-btn:hover {
@@ -1518,6 +1531,18 @@ useSeoMeta({
 @media (min-width: 640px) and (max-width: 1023px) {
   .fc-side-rail {
     display: flex;
+  }
+
+  .fc-side-rail.fc-rail-hidden {
+    display: none;
+  }
+
+  .fc-sidebar-full.fc-sidebar-rail-expanded {
+    display: flex;
+  }
+
+  .fc-sidebar-collapse {
+    display: inline-flex;
   }
 }
 
