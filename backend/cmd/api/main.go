@@ -67,6 +67,7 @@ func main() {
 	importHandler := handler.NewImportHandler(pool)
 	visibilityHandler := handler.NewVisibilityHandler(pool, cfg)
 	publicHandler := handler.NewPublicHandler(pool, cfg)
+	replayHandler := handler.NewReplayHandler(pool, cfg)
 	requireAuth := auth.RequireAuth([]byte(cfg.JWTSecret))
 
 	mux := http.NewServeMux()
@@ -102,6 +103,7 @@ func main() {
 
 	mux.Handle("POST /api/v1/import/ucas", requireAuth(http.HandlerFunc(importHandler.Import)))
 	mux.Handle("PATCH /api/v1/projects/{id}/visibility", requireAuth(http.HandlerFunc(visibilityHandler.Update)))
+	mux.Handle("POST /api/v1/projects/{id}/replay/stream", requireAuth(http.HandlerFunc(replayHandler.Replay)))
 
 	mux.HandleFunc("GET /api/v1/public/explore", publicHandler.Explore)
 	mux.HandleFunc("GET /api/v1/public/projects/{slug}", publicHandler.ProjectDetail)
