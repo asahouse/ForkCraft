@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	DefaultExplorePageSize = 20
-	MaxExplorePageSize     = 100
+	DefaultExplorePageSize = 12
+	MaxExplorePageSize     = 48
 	maxExcerptRunes        = 160
 )
 
@@ -117,25 +117,22 @@ type ModelFiling struct {
 	Provider      string `json:"-"`
 }
 
-// ListExplore returns only approved public projects, ordered by the requested sort.
-func ListExplore(ctx context.Context, pool *db.Pool, filter ExploreFilter) (*ExploreResult, error) {
-	raw := pool.Raw()
-	if raw == nil {
-		return nil, db.ErrNotConfigured
-	}
-
-	page := filter.Page
+func normalizeExplorePagination(page, pageSize int) (int, int) {
 	if page < 1 {
 		page = 1
 	}
-	pageSize := filter.PageSize
-	if pageSize <= 0 {
+	if pageSize < 1 {
 		pageSize = DefaultExplorePageSize
 	}
 	if pageSize > MaxExplorePageSize {
 		pageSize = MaxExplorePageSize
 	}
+	return page, pageSize
+}
 
+// buildExploreWhere is shared by the COUNT(*) query and the paginated data query
+// so the total and page items always match the same visibility, audit and filter conditions.
+func buildExploreWhere(filter ExploreFilter) (string, []any) {
 	where := []string{"p.visibility = 'public'", "p.audit_status = 'approved'"}
 	args := make([]any, 0, 4)
 
@@ -154,17 +151,34 @@ func ListExplore(ctx context.Context, pool *db.Pool, filter ExploreFilter) (*Exp
 		where = append(where, "EXISTS (SELECT 1 FROM conversation_nodes mn WHERE mn.project_id = p.id AND mn.model_name ILIKE "+placeholder+")")
 	}
 
-	whereSQL := strings.Join(where, " AND ")
+	return strings.Join(where, " AND "), args
+}
 
-	orderSQL := "p.is_verified DESC, p.view_count DESC, p.created_at DESC"
-	switch strings.ToLower(strings.TrimSpace(filter.Sort)) {
+// exploreOrderSQL always ends with p.id DESC so pagination is deterministic when
+// sort keys (view_count, fork_count, created_at) tie across rows.
+func exploreOrderSQL(sortKey string) string {
+	switch strings.ToLower(strings.TrimSpace(sortKey)) {
 	case "hot":
-		orderSQL = "p.view_count DESC, p.is_verified DESC, p.created_at DESC"
+		return "p.view_count DESC, p.is_verified DESC, p.created_at DESC, p.id DESC"
 	case "forks":
-		orderSQL = "p.fork_count DESC, p.created_at DESC"
+		return "p.fork_count DESC, p.created_at DESC, p.id DESC"
 	case "new":
-		orderSQL = "p.created_at DESC"
+		return "p.created_at DESC, p.id DESC"
+	default:
+		return "p.is_verified DESC, p.view_count DESC, p.created_at DESC, p.id DESC"
 	}
+}
+
+// ListExplore returns only approved public projects, ordered by the requested sort.
+func ListExplore(ctx context.Context, pool *db.Pool, filter ExploreFilter) (*ExploreResult, error) {
+	raw := pool.Raw()
+	if raw == nil {
+		return nil, db.ErrNotConfigured
+	}
+
+	page, pageSize := normalizeExplorePagination(filter.Page, filter.PageSize)
+	whereSQL, args := buildExploreWhere(filter)
+	orderSQL := exploreOrderSQL(filter.Sort)
 
 	var total int
 	if err := raw.QueryRow(ctx,

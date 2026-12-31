@@ -105,6 +105,9 @@ func (h *PublicHandler) Explore(w http.ResponseWriter, r *http.Request) {
 
 	page := parsePositiveQueryInt(query.Get("page"), 1)
 	pageSize := parsePositiveQueryInt(query.Get("page_size"), repo.DefaultExplorePageSize)
+	if pageSize > repo.MaxExplorePageSize {
+		pageSize = repo.MaxExplorePageSize
+	}
 
 	filter := repo.ExploreFilter{
 		Category: category,

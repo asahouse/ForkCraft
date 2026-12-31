@@ -34,6 +34,8 @@ interface ApiEnvelope<T> {
 interface ExplorePayload {
   items?: ExploreProject[]
   total?: number
+  page?: number
+  page_size?: number
 }
 
 type SortKey = 'hot' | 'forks' | 'new'
@@ -49,9 +51,11 @@ interface CapabilitySlot {
 const config = useRuntimeConfig()
 const requestUrl = useRequestURL()
 
+const pageSize = 12
+const currentPage = ref(1)
 const activeCategory = ref<'all' | 'html_app' | 'doc_report' | 'image_gallery'>('all')
-const activeModelKey = ref('')
-const activeKeyword = ref('')
+const activeModel = ref('all')
+const activeTag = ref('')
 const sortBy = ref<SortKey>('hot')
 
 const categories: { key: 'all' | 'html_app' | 'doc_report' | 'image_gallery'; label: string }[] = [
@@ -367,24 +371,47 @@ const fallbackProjects: ExploreProject[] = [
   }
 ]
 
+const MODEL_QUERY_ALIASES: Record<string, string> = {
+  zhipu: 'glm',
+  wenxin: 'ernie',
+  stepfun: 'step-'
+}
+
+const activeModelQuery = computed(() => {
+  if (activeModel.value === 'all') return ''
+  return MODEL_QUERY_ALIASES[activeModel.value] || activeModel.value
+})
+
 const exploreUrl = computed(() => {
   const base = String(import.meta.server ? config.internalApiBase : config.public.apiBase || '/api').replace(/\/+$/, '')
   const prefix = import.meta.server ? `${base}/api/v1/public/explore` : `${base}/v1/public/explore`
   const params = new URLSearchParams()
-  params.set('page_size', '48')
+  params.set('page', String(currentPage.value))
+  params.set('page_size', String(pageSize))
   params.set('sort', sortBy.value)
+  if (activeCategory.value !== 'all') params.set('category', activeCategory.value)
+  if (activeModelQuery.value) params.set('model', activeModelQuery.value)
+  if (activeTag.value) params.set('q', activeTag.value)
   return `${prefix}?${params.toString()}`
 })
 
-const { data: exploreRes, error: exploreError } = await useFetch<ApiEnvelope<ExplorePayload | ExploreProject[]>>(
-  exploreUrl,
-  {
-    key: 'public-explore',
-    timeout: 3000,
-    lazy: false,
-    retry: 0
-  }
-)
+const {
+  data: exploreRes,
+  error: exploreError,
+  pending: explorePending
+} = await useFetch<ApiEnvelope<ExplorePayload | ExploreProject[]>>(exploreUrl, {
+  key: 'public-explore',
+  watch: [exploreUrl],
+  timeout: 3000,
+  lazy: false,
+  retry: 0
+})
+
+const remotePayload = computed<ExplorePayload | null>(() => {
+  const payload = exploreRes.value?.data
+  if (!payload || Array.isArray(payload)) return null
+  return payload
+})
 
 const remoteItems = computed<ExploreProject[]>(() => {
   const payload = exploreRes.value?.data
@@ -394,7 +421,7 @@ const remoteItems = computed<ExploreProject[]>(() => {
   return []
 })
 
-const usingFallback = computed(() => Boolean(exploreError.value) || remoteItems.value.length === 0)
+const usingFallback = computed(() => Boolean(exploreError.value) || !exploreRes.value?.data)
 const sourceProjects = computed<ExploreProject[]>(() => (usingFallback.value ? fallbackProjects : remoteItems.value))
 
 const categoryCounts = computed<Record<string, number>>(() => {
@@ -415,51 +442,114 @@ function itemMatchesModel(item: ExploreProject, brandKey: string): boolean {
   return names.some((name) => findModelBrand(name)?.key === brandKey)
 }
 
-const displayedProjects = computed<ExploreProject[]>(() => {
-  let list = sourceProjects.value.filter((item) => {
+function itemMatchesTag(item: ExploreProject, keyword: string): boolean {
+  const term = keyword.toLowerCase()
+  const haystack = [
+    item.title,
+    item.summary,
+    item.excerpt || '',
+    item.primary_model || '',
+    ...(item.models || [])
+  ]
+    .join(' ')
+    .toLowerCase()
+  return haystack.includes(term)
+}
+
+const fallbackFilteredProjects = computed<ExploreProject[]>(() => {
+  let list = fallbackProjects.filter((item) => {
     if (activeCategory.value !== 'all' && item.category !== activeCategory.value) return false
-    if (activeModelKey.value && !itemMatchesModel(item, activeModelKey.value)) return false
-    if (activeKeyword.value) {
-      const term = activeKeyword.value.toLowerCase()
-      const haystack = [
-        item.title,
-        item.summary,
-        item.excerpt || '',
-        item.primary_model || '',
-        ...(item.models || [])
-      ]
-        .join(' ')
-        .toLowerCase()
-      if (!haystack.includes(term)) return false
-    }
+    if (activeModel.value !== 'all' && !itemMatchesModel(item, activeModel.value)) return false
+    if (activeTag.value && !itemMatchesTag(item, activeTag.value)) return false
     return true
   })
 
   if (sortBy.value === 'forks') {
-    list = [...list].sort((a, b) => (b.fork_count || 0) - (a.fork_count || 0))
+    list = [...list].sort(
+      (a, b) =>
+        (b.fork_count || 0) - (a.fork_count || 0) ||
+        new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+    )
   } else if (sortBy.value === 'new') {
-    if (usingFallback.value) {
-      list = [...list].sort(
-        (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
-      )
-    }
+    list = [...list].sort(
+      (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+    )
   } else {
     list = [...list].sort(
       (a, b) =>
+        (b.view_count || 0) - (a.view_count || 0) ||
         Number(Boolean(b.is_verified)) - Number(Boolean(a.is_verified)) ||
-        (b.view_count || 0) - (a.view_count || 0)
+        new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
     )
   }
   return list
 })
 
+const totalItems = computed(() => {
+  if (usingFallback.value) return fallbackFilteredProjects.value.length
+  const payload = remotePayload.value
+  if (payload && typeof payload.total === 'number') return payload.total
+  return remoteItems.value.length
+})
+
+const totalPages = computed(() => Math.max(1, Math.ceil(totalItems.value / pageSize)))
+
+const displayedProjects = computed<ExploreProject[]>(() => {
+  if (usingFallback.value) {
+    const start = (currentPage.value - 1) * pageSize
+    return fallbackFilteredProjects.value.slice(start, start + pageSize)
+  }
+  return remoteItems.value
+})
+
+type PageItem = { key: string; page: number | null }
+
+const pageItems = computed<PageItem[]>(() => {
+  const total = totalPages.value
+  const current = currentPage.value
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, index) => ({ key: `page-${index + 1}`, page: index + 1 }))
+  }
+  const candidates = new Set<number>([1, total, current - 2, current - 1, current, current + 1, current + 2])
+  const pages = [...candidates]
+    .filter((page) => page >= 1 && page <= total)
+    .sort((a, b) => a - b)
+  const items: PageItem[] = []
+  let previous = 0
+  for (const page of pages) {
+    if (page - previous > 1) {
+      items.push({ key: `gap-${previous}-${page}`, page: null })
+    }
+    items.push({ key: `page-${page}`, page })
+    previous = page
+  }
+  return items
+})
+
+watch([activeCategory, activeModel, sortBy, activeTag], () => {
+  currentPage.value = 1
+})
+
+watch(totalPages, (pages) => {
+  if (currentPage.value > pages) currentPage.value = pages
+})
+
+function goToPage(page: number) {
+  const target = Math.min(Math.max(1, page), totalPages.value)
+  if (target === currentPage.value) return
+  currentPage.value = target
+  if (import.meta.client) {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+}
+
 const hasActiveFilter = computed(
-  () => activeCategory.value !== 'all' || activeModelKey.value !== '' || activeKeyword.value !== ''
+  () => activeCategory.value !== 'all' || activeModel.value !== 'all' || activeTag.value !== ''
 )
 
 const activeModelLabel = computed(() => {
-  if (!activeModelKey.value) return ''
-  return MODEL_BRANDS.find((item) => item.key === activeModelKey.value)?.label || activeModelKey.value
+  if (activeModel.value === 'all') return ''
+  return MODEL_BRANDS.find((item) => item.key === activeModel.value)?.label || activeModel.value
 })
 
 const palette = ['#FA5C5C', '#D97706', '#2563EB', '#0EA5E9', '#16A34A', '#9333EA', '#0F766E', '#BE185D']
@@ -537,17 +627,17 @@ function selectCategory(key: typeof activeCategory.value) {
 }
 
 function selectModel(key: string) {
-  activeModelKey.value = activeModelKey.value === key ? '' : key
+  activeModel.value = activeModel.value === key ? 'all' : key
 }
 
 function selectTag(keyword: string) {
-  activeKeyword.value = activeKeyword.value === keyword ? '' : keyword
+  activeTag.value = activeTag.value === keyword ? '' : keyword
 }
 
 function resetFilters() {
   activeCategory.value = 'all'
-  activeModelKey.value = ''
-  activeKeyword.value = ''
+  activeModel.value = 'all'
+  activeTag.value = ''
 }
 
 const ogImage = new URL('/covers/solar-system.svg', requestUrl.origin).toString()
@@ -614,8 +704,8 @@ useSeoMeta({
               <button
                 type="button"
                 class="fc-side-item"
-                :class="{ active: activeModelKey === '' }"
-                @click="activeModelKey = ''"
+                :class="{ active: activeModel === 'all' }"
+                @click="activeModel = 'all'"
               >
                 <span>全部模型</span>
               </button>
@@ -624,7 +714,7 @@ useSeoMeta({
               <button
                 type="button"
                 class="fc-side-item"
-                :class="{ active: activeModelKey === brand.key }"
+                :class="{ active: activeModel === brand.key }"
                 @click="selectModel(brand.key)"
               >
                 <span class="flex min-w-0 items-center gap-1.5">
@@ -651,7 +741,7 @@ useSeoMeta({
               :key="tag.keyword"
               type="button"
               class="fc-tag-btn"
-              :class="{ active: activeKeyword === tag.keyword }"
+              :class="{ active: activeTag === tag.keyword }"
               @click="selectTag(tag.keyword)"
             >
               {{ tag.label }}
@@ -720,11 +810,11 @@ useSeoMeta({
             <button
               type="button"
               class="fc-rail-btn"
-              :class="{ active: activeModelKey === '' }"
+              :class="{ active: activeModel === 'all' }"
               title="全部模型"
               aria-label="全部模型"
-              :aria-pressed="activeModelKey === ''"
-              @click="activeModelKey = ''"
+              :aria-pressed="activeModel === 'all'"
+              @click="activeModel = 'all'"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -743,10 +833,10 @@ useSeoMeta({
             <button
               type="button"
               class="fc-rail-btn"
-              :class="{ active: activeModelKey === brand.key }"
+              :class="{ active: activeModel === brand.key }"
               :title="brand.label"
               :aria-label="`模型筛选：${brand.label}`"
-              :aria-pressed="activeModelKey === brand.key"
+              :aria-pressed="activeModel === brand.key"
               @click="selectModel(brand.key)"
             >
               <img
@@ -768,9 +858,9 @@ useSeoMeta({
           <div class="min-w-0">
             <h1 class="text-[22px] font-black tracking-tight text-[#222222]">发现可运行、可分叉的 AI 作品</h1>
             <p class="mt-1 text-xs text-[#858585]">
-              共 {{ displayedProjects.length }} 个作品
+              共 {{ totalItems }} 个作品
               <template v-if="activeModelLabel"> · 模型：{{ activeModelLabel }}</template>
-              <template v-if="activeKeyword"> · 关键词：{{ activeKeyword }}</template>
+              <template v-if="activeTag"> · 标签：{{ activeTag }}</template>
             </p>
           </div>
           <div class="flex items-center gap-2">
@@ -833,7 +923,8 @@ useSeoMeta({
           </NuxtLink>
         </div>
 
-        <div v-if="displayedProjects.length" class="fc-work-grid">
+        <template v-if="displayedProjects.length">
+          <div class="fc-work-grid" :class="{ 'fc-grid-pending': explorePending }">
           <NuxtLink
             v-for="(item, index) in displayedProjects"
             :key="item.id || item.slug"
@@ -928,7 +1019,44 @@ useSeoMeta({
               </div>
             </template>
           </NuxtLink>
-        </div>
+          </div>
+
+          <nav class="fc-pagination" aria-label="作品分页">
+            <button
+              type="button"
+              class="fc-page-btn fc-page-nav"
+              :disabled="explorePending || currentPage <= 1"
+              @click="goToPage(currentPage - 1)"
+            >
+              上一页
+            </button>
+            <div class="fc-page-numbers">
+              <template v-for="item in pageItems" :key="item.key">
+                <button
+                  v-if="item.page !== null"
+                  type="button"
+                  class="fc-page-btn"
+                  :class="{ active: item.page === currentPage }"
+                  :aria-current="item.page === currentPage ? 'page' : undefined"
+                  :aria-label="`第 ${item.page} 页`"
+                  @click="goToPage(item.page)"
+                >
+                  {{ item.page }}
+                </button>
+                <span v-else class="fc-page-ellipsis" aria-hidden="true">…</span>
+              </template>
+            </div>
+            <button
+              type="button"
+              class="fc-page-btn fc-page-nav"
+              :disabled="explorePending || currentPage >= totalPages"
+              @click="goToPage(currentPage + 1)"
+            >
+              下一页
+            </button>
+            <span class="fc-page-summary">第 {{ currentPage }} / {{ totalPages }} 页 · 共 {{ totalItems }} 个作品</span>
+          </nav>
+        </template>
 
         <div v-else class="fc-card flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
           <p class="text-sm font-semibold text-[#222222]">没有找到匹配的作品</p>
@@ -946,7 +1074,7 @@ useSeoMeta({
         <div class="fc-drawer-head">
           <div class="min-w-0">
             <p class="fc-drawer-title">筛选作品</p>
-            <p class="fc-drawer-sub">共 {{ displayedProjects.length }} 个作品</p>
+            <p class="fc-drawer-sub">共 {{ totalItems }} 个作品</p>
           </div>
           <button
             type="button"
@@ -994,8 +1122,8 @@ useSeoMeta({
                 <button
                   type="button"
                   class="fc-side-item"
-                  :class="{ active: activeModelKey === '' }"
-                  @click="activeModelKey = ''"
+                  :class="{ active: activeModel === 'all' }"
+                  @click="activeModel = 'all'"
                 >
                   <span>全部模型</span>
                 </button>
@@ -1004,7 +1132,7 @@ useSeoMeta({
                 <button
                   type="button"
                   class="fc-side-item"
-                  :class="{ active: activeModelKey === brand.key }"
+                  :class="{ active: activeModel === brand.key }"
                   @click="selectModel(brand.key)"
                 >
                   <span class="flex min-w-0 items-center gap-1.5">
@@ -1031,7 +1159,7 @@ useSeoMeta({
                 :key="tag.keyword"
                 type="button"
                 class="fc-tag-btn"
-                :class="{ active: activeKeyword === tag.keyword }"
+                :class="{ active: activeTag === tag.keyword }"
                 @click="selectTag(tag.keyword)"
               >
                 {{ tag.label }}
@@ -1338,6 +1466,89 @@ useSeoMeta({
   min-width: 0;
 }
 
+.fc-grid-pending {
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.fc-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 10px;
+  min-width: 0;
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid #e8e8e8;
+}
+
+.fc-page-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fc-page-btn {
+  display: inline-flex;
+  min-width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  border: 1px solid #dadada;
+  border-radius: 3px;
+  background: #ffffff;
+  color: #444444;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.fc-page-btn:hover:not(:disabled) {
+  border-color: #fa5c5c;
+  background: #fff5f5;
+  color: #fa5c5c;
+}
+
+.fc-page-btn.active {
+  border-color: #fa5c5c;
+  background: #fa5c5c;
+  color: #ffffff;
+}
+
+.fc-page-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.fc-page-nav {
+  min-width: 60px;
+  padding: 0 12px;
+}
+
+.fc-page-ellipsis {
+  display: inline-flex;
+  width: 20px;
+  align-items: center;
+  justify-content: center;
+  color: #858585;
+  font-size: 12px;
+}
+
+.fc-page-summary {
+  flex-basis: 100%;
+  text-align: center;
+  font-size: 12px;
+  color: #858585;
+}
+
 .fc-work-card {
   min-width: 0;
   overflow: visible;
@@ -1573,6 +1784,21 @@ useSeoMeta({
 @media (max-width: 540px) {
   .fc-work-grid {
     grid-template-columns: 1fr;
+  }
+
+  .fc-pagination {
+    gap: 8px;
+  }
+
+  .fc-page-btn {
+    min-width: 30px;
+    height: 30px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  .fc-page-nav {
+    padding: 0 10px;
   }
 }
 </style>

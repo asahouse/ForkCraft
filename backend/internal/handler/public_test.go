@@ -127,7 +127,7 @@ func TestPublicExploreReturnsEnvelopeAndParsesFilters(t *testing.T) {
 			}},
 			Total:    1,
 			Page:     2,
-			PageSize: 20,
+			PageSize: 12,
 		},
 	}
 	h := NewPublicHandlerWithStore(store, publicTestConfig())
@@ -144,7 +144,8 @@ func TestPublicExploreReturnsEnvelopeAndParsesFilters(t *testing.T) {
 		t.Fatalf("code = %d, want 0", env.Code)
 	}
 	if store.lastFilter.Category != "html_app" || store.lastFilter.Model != "deepseek" ||
-		store.lastFilter.Query != "solar" || store.lastFilter.Sort != "hot" || store.lastFilter.Page != 2 {
+		store.lastFilter.Query != "solar" || store.lastFilter.Sort != "hot" || store.lastFilter.Page != 2 ||
+		store.lastFilter.PageSize != 12 {
 		t.Errorf("filter = %+v", store.lastFilter)
 	}
 	var payload struct {
@@ -156,11 +157,46 @@ func TestPublicExploreReturnsEnvelopeAndParsesFilters(t *testing.T) {
 	if err := json.Unmarshal(env.Data, &payload); err != nil {
 		t.Fatalf("decode explore data: %v", err)
 	}
-	if payload.Total != 1 || payload.Page != 2 || payload.PageSize != 20 || len(payload.Items) != 1 {
+	if payload.Total != 1 || payload.Page != 2 || payload.PageSize != 12 || len(payload.Items) != 1 {
 		t.Errorf("payload = %+v", payload)
 	}
 	if payload.Items[0]["primary_model"] != "deepseek-v3" {
 		t.Errorf("primary_model = %v", payload.Items[0]["primary_model"])
+	}
+}
+
+func TestPublicExplorePaginationDefaultsAndClamps(t *testing.T) {
+	cases := []struct {
+		name         string
+		query        string
+		wantPage     int
+		wantPageSize int
+	}{
+		{name: "defaults", query: "", wantPage: 1, wantPageSize: 12},
+		{name: "explicit values", query: "page=3&page_size=24", wantPage: 3, wantPageSize: 24},
+		{name: "clamps oversized page_size", query: "page=2&page_size=999", wantPage: 2, wantPageSize: 48},
+		{name: "invalid non-positive values", query: "page=0&page_size=0", wantPage: 1, wantPageSize: 12},
+		{name: "negative values", query: "page=-4&page_size=-1", wantPage: 1, wantPageSize: 12},
+		{name: "non numeric values", query: "page=abc&page_size=xyz", wantPage: 1, wantPageSize: 12},
+		{name: "minimum page size", query: "page=1&page_size=1", wantPage: 1, wantPageSize: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &fakePublicStore{exploreResult: &repo.ExploreResult{Items: []repo.ExploreItem{}}}
+			h := NewPublicHandlerWithStore(store, publicTestConfig())
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/public/explore?"+tc.query, nil)
+			req = req.WithContext(httpx.WithRequestID(req.Context(), testRequestID))
+			rec := httptest.NewRecorder()
+			h.Explore(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", rec.Code)
+			}
+			if store.lastFilter.Page != tc.wantPage || store.lastFilter.PageSize != tc.wantPageSize {
+				t.Errorf("filter page = %d, page_size = %d; want %d, %d",
+					store.lastFilter.Page, store.lastFilter.PageSize, tc.wantPage, tc.wantPageSize)
+			}
+		})
 	}
 }
 
