@@ -5,6 +5,7 @@ import { useByok } from '~/composables/useByok'
 import { useReplayStream } from '~/composables/useReplayStream'
 import { estimateTokens, summarizeNodeContent } from '~/utils/studio'
 import type { CompareSlot, StudioTreeNode } from '~/utils/studio'
+import type { CompressPayload } from '~/components/OptimizeDrawer.vue'
 
 const route = useRoute()
 const config = useRuntimeConfig()
@@ -44,6 +45,25 @@ const promptText = ref('请用单文件 HTML + Canvas 实现深空 3D 太阳系�
 const statusBanner = ref<{ type: 'info' | 'warn' | 'error'; text: string } | null>(null)
 const slots = ref<CompareSlot[]>([])
 const byokSaved = ref(false)
+
+const compressOpen = ref(false)
+const compressLoading = ref(false)
+const compressError = ref('')
+const compressResult = ref<CompressPayload | null>(null)
+
+const judging = ref(false)
+const judgeResult = ref<{
+  winner_node_id: string
+  battle_card_headline: string
+  prompt_diagnosis?: { weaknesses?: string[]; suggested_prompt_diff?: string }
+  model_rankings: Array<{
+    node_id: string
+    model_name: string
+    overall_score: number
+    dimensions: Record<string, number>
+    verdict: string
+  }>
+} | null>(null)
 
 const selectedOptions = computed(() =>
   MODEL_OPTIONS.filter((item) => selectedModelIds.value.includes(item.id))
@@ -228,6 +248,96 @@ function stopCompare() {
   replay.stop()
 }
 
+function buildSingleByokHeader(): string {
+  const saved = byok.load()
+  if (!saved) return ''
+  return byok.buildByokHeader({ optimize: { base_url: saved.base_url, api_key: saved.api_key } })
+}
+
+async function handleCompress() {
+  compressOpen.value = true
+  compressLoading.value = true
+  compressError.value = ''
+  compressResult.value = null
+  const saved = byok.load()
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (billingMode.value === 'byok' && saved) {
+    const hdr = buildSingleByokHeader()
+    if (hdr) headers['X-BYOK-Config'] = hdr
+  }
+  const lastNodeId = upstreamNodes.value.length > 0 ? upstreamNodes.value[upstreamNodes.value.length - 1].id : ''
+  try {
+    const res = await fetch(`${apiBase.value}/v1/projects/${encodeURIComponent(projectId.value)}/optimize/compress`, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: JSON.stringify({ target_node_id: lastNodeId, mode: billingMode.value })
+    })
+    const payload = await res.json().catch(() => null)
+    if (res.status === 401 || payload?.code === 40101) {
+      compressOpen.value = false
+      openAuthModal()
+      return
+    }
+    if (!res.ok || payload?.code !== 0 || !payload?.data) {
+      compressError.value = payload?.message || '当前无法完成压缩，请检查登录状态或模型配置后重试。'
+      return
+    }
+    compressResult.value = payload.data as CompressPayload
+  } catch {
+    compressError.value = '网络异常，请稍后重试。'
+  } finally {
+    compressLoading.value = false
+  }
+}
+
+function applyCompressedPrompt(payload: CompressPayload) {
+  compressOpen.value = false
+  promptText.value = payload.optimized_user_prompt
+  prunedNodeIds.value = upstreamNodes.value.map((n) => n.id)
+  branchLabel.value = 'oneshot-v1'
+  statusBanner.value = { type: 'info', text: '已载入压缩后的单轮提示词并剔除历史冗余轮次，点击「并发运行」即可验收。' }
+}
+
+async function handleJudge() {
+  const candidateIds = slots.value
+    .map((s) => s.metrics?.assistant_node_id || '')
+    .filter(Boolean)
+  if (candidateIds.length < 2) {
+    statusBanner.value = { type: 'warn', text: '请先至少完成 2 路模型对比，再发起 5 维自动评分。' }
+    return
+  }
+  judging.value = true
+  statusBanner.value = null
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (billingMode.value === 'byok') {
+    const hdr = buildSingleByokHeader()
+    if (hdr) headers['X-BYOK-Config'] = hdr
+  }
+  try {
+    const res = await fetch(`${apiBase.value}/v1/projects/${encodeURIComponent(projectId.value)}/optimize/judge`, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: JSON.stringify({ candidate_node_ids: candidateIds, mode: billingMode.value })
+    })
+    const payload = await res.json().catch(() => null)
+    if (res.status === 401 || payload?.code === 40101) {
+      openAuthModal()
+      return
+    }
+    if (!res.ok || payload?.code !== 0 || !payload?.data) {
+      statusBanner.value = { type: 'error', text: payload?.message || '自动评分失败，请稍后重试。' }
+      return
+    }
+    judgeResult.value = payload.data
+  } catch {
+    statusBanner.value = { type: 'error', text: '网络异常，请稍后重试。' }
+  } finally {
+    judging.value = false
+  }
+}
+
 onMounted(async () => {
   byokSaved.value = Boolean(byok.load())
   slots.value = buildInitialSlots()
@@ -272,7 +382,13 @@ onMounted(async () => {
           从任意历史轮次分叉，勾选剔除冗余对话后，并发运行最多 3 个模型并排对比效果与花费。
         </p>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" class="fc-btn fc-btn-sm" :disabled="judging || replay.isStreaming.value" @click="handleJudge">
+          {{ judging ? '评分中…' : 'AI 5 维评分' }}
+        </button>
+        <button type="button" class="fc-btn fc-btn-sm" :disabled="replay.isStreaming.value" @click="handleCompress">
+          一键压缩为单轮
+        </button>
         <NuxtLink to="/settings" class="fc-btn fc-btn-sm">配置我的 API Key</NuxtLink>
         <NuxtLink to="/" class="fc-btn fc-btn-sm">返回发现页</NuxtLink>
       </div>
@@ -361,7 +477,41 @@ onMounted(async () => {
         </section>
 
         <CompareGrid :slots="slots" :sandbox-origin="sandboxOrigin" />
+
+        <section v-if="judgeResult" class="fc-card p-4">
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#E8E8E8] pb-2">
+            <h2 class="text-sm font-bold text-[#222222]">5 维自动评分结果</h2>
+            <span v-if="judgeResult.battle_card_headline" class="fc-badge bg-[#ECFDF5] text-[#166534]">
+              {{ judgeResult.battle_card_headline }}
+            </span>
+          </div>
+          <div class="grid gap-3 md:grid-cols-3">
+            <article
+              v-for="item in judgeResult.model_rankings"
+              :key="item.node_id"
+              class="fc-subpanel p-3 text-xs"
+            >
+              <div class="mb-2 flex items-center justify-between gap-2">
+                <ModelCostBadge :model-name="item.model_name" />
+                <span class="fc-num font-bold text-[#16A34A]">{{ Number(item.overall_score).toFixed(1) }} 分</span>
+              </div>
+              <p class="leading-relaxed text-[#606060]">{{ item.verdict }}</p>
+            </article>
+          </div>
+          <div v-if="judgeResult.prompt_diagnosis?.suggested_prompt_diff" class="mt-3 rounded-[3px] border border-[#E8E8E8] bg-[#F9F9F9] p-3 text-xs text-[#606060]">
+            <strong class="text-[#222222]">改进建议：</strong>{{ judgeResult.prompt_diagnosis.suggested_prompt_diff }}
+          </div>
+        </section>
       </main>
     </div>
+
+    <OptimizeDrawer
+      :open="compressOpen"
+      :loading="compressLoading"
+      :error="compressError"
+      :result="compressResult"
+      @close="compressOpen = false"
+      @apply="applyCompressedPrompt"
+    />
   </div>
 </template>
