@@ -537,8 +537,8 @@ function toggleNodeArtifact(artifactId?: string) {
   if (!artifactId) return
   if (!allArtifacts.value.some((artifact) => artifact.id === artifactId)) return
   if (activeArtifactId.value === artifactId) {
-    const latestId = pickInitialArtifactId(project.value)
-    activeArtifactId.value = latestId && latestId !== artifactId ? latestId : ''
+    if (artifactId === latestArtifactId.value) return
+    activeArtifactId.value = latestArtifactId.value
     return
   }
   activeArtifactId.value = artifactId
@@ -551,6 +551,12 @@ function nodeCanShowArtifact(node: PublicProjectNode): boolean {
 
 function isActiveNodeArtifact(node: PublicProjectNode): boolean {
   return Boolean(node.artifact_id && node.artifact_id === activeArtifactId.value)
+}
+
+const latestArtifactId = computed(() => pickInitialArtifactId(project.value))
+
+function isDefaultLatestNodeArtifact(node: PublicProjectNode): boolean {
+  return Boolean(node.artifact_id && node.artifact_id === latestArtifactId.value)
 }
 
 const totalTokens = computed(() =>
@@ -1223,9 +1229,16 @@ useSeoMeta({
                     type="button"
                     class="turn-artifact-btn"
                     :class="{ active: isActiveNodeArtifact(node) }"
+                    :disabled="isActiveNodeArtifact(node) && isDefaultLatestNodeArtifact(node)"
                     @click="toggleNodeArtifact(node.artifact_id)"
                   >
-                    {{ isActiveNodeArtifact(node) ? '取消展示此对话' : '展示此对话' }}
+                    {{
+                      isActiveNodeArtifact(node) && isDefaultLatestNodeArtifact(node)
+                        ? '当前默认展示'
+                        : isActiveNodeArtifact(node)
+                          ? '取消展示此对话'
+                          : '展示此对话'
+                    }}
                   </button>
                 </footer>
               </article>
@@ -1671,6 +1684,11 @@ useSeoMeta({
   border-color: #f5b5b5;
   background: #fff0f0;
   color: #fa5c5c;
+}
+
+.turn-artifact-btn:disabled {
+  cursor: default;
+  opacity: 0.78;
 }
 
 .meta-table {
