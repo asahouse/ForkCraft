@@ -1,336 +1,1415 @@
 <script setup lang="ts">
-interface ModelAttribution {
-  model_name: string
-  provider: string
-  filing_no: string
-}
+import { extractMarkdownHeadings } from '~/utils/markdown'
 
-interface TimelineNode {
+interface PublicProjectNode {
   id: string
-  role: 'system' | 'user' | 'assistant'
+  parent_id?: string
+  branch_label?: string
+  role: string
   content: string
-  reasoning?: string | null
-  model_name?: string | null
-  model_filing_no?: string | null
+  reasoning?: string
+  model_provider?: string
+  model_name?: string
+  model_filing_no?: string
   token_in?: number
   token_out?: number
+  cost_credits?: number
   est_cost_cny?: number
-  artifact_id?: string | null
+  ttft_ms?: number
+  latency_ms?: number
+  artifact_id?: string
+  created_at?: string
 }
 
-interface PublicProjectDetail {
+interface PublicArtifact {
+  id: string
+  artifact_type: string
+  title?: string
+  source_code?: string
+  oss_url?: string
+  meta?: Record<string, unknown> | null
+  safety_checked?: boolean
+  created_at?: string
+  sandbox_url?: string
+}
+
+interface ModelFiling {
+  model_name: string
+  model_filing_no?: string
+}
+
+interface ModelAttribution {
+  model_name: string
+  provider?: string
+  filing_no?: string
+}
+
+interface PublicProject {
   id: string
   slug: string
   title: string
   summary: string
   category: string
+  visibility: string
+  audit_status?: string
+  is_verified?: boolean
   cover_image_url?: string
+  default_node_id?: string
   default_artifact_id?: string
   view_count?: number
   fork_count?: number
-  nodes?: TimelineNode[]
+  is_owner?: boolean
+  created_at?: string
+  updated_at?: string
+  nodes?: PublicProjectNode[]
+  conversation_nodes?: PublicProjectNode[]
+  artifacts?: PublicArtifact[]
+  model_filings?: ModelFiling[]
   model_attributions?: ModelAttribution[]
 }
 
 interface ApiEnvelope<T> {
   code: number
-  message: string
-  request_id: string
-  data: T
+  message?: string
+  request_id?: string
+  data?: T
 }
+
+interface VisibilityResult {
+  project_id?: string
+  visibility?: string
+  audit_status?: string | null
+}
+
+type Visibility = 'private' | 'unlisted' | 'public'
 
 const route = useRoute()
 const config = useRuntimeConfig()
-const slug = computed(() => String(route.params.slug || 'solar-system-3d'))
+const requestUrl = useRequestURL()
+const requestEvent = useRequestEvent()
+const requestHeaders = useRequestHeaders(['cookie'])
+const { openAuthModal } = useAuthModal()
+
+const slug = computed(() => String(route.params.slug || ''))
 
 const detailUrl = computed(() => {
-  const base = import.meta.server ? config.internalApiBase : config.public.apiBase
-  return import.meta.server
-    ? `${base}/api/v1/public/projects/${encodeURIComponent(slug.value)}`
-    : `${base}/v1/public/projects/${encodeURIComponent(slug.value)}`
+  const base = String(import.meta.server ? config.internalApiBase : config.public.apiBase || '/api').replace(/\/+$/, '')
+  const prefix = import.meta.server ? `${base}/api/v1/public/projects` : `${base}/v1/public/projects`
+  return `${prefix}/${encodeURIComponent(slug.value)}`
 })
 
-const { data: detailRes, error: detailError } = await useFetch<ApiEnvelope<PublicProjectDetail>>(
+const { data: detailRes, error: detailError, refresh: refreshDetail } = await useFetch<ApiEnvelope<PublicProject>>(
   detailUrl,
   {
-    key: () => `project-${slug.value}`,
-    timeout: 3000,
-    lazy: false
+    key: () => `public-project-${slug.value}`,
+    timeout: 4000,
+    retry: 0,
+    headers: import.meta.server && requestHeaders.cookie ? { cookie: requestHeaders.cookie } : undefined
   }
 )
 
-const fallbackProject = computed<PublicProjectDetail>(() => ({
-  id: 'demo-solar-system',
-  slug: slug.value,
-  title: slug.value === 'solar-system-3d'
-    ? '3D 交互太阳系网页（10 轮压缩为 1 轮直出）'
-    : `示例作品：${slug.value}`,
-  summary: '通过 ForkCraft 在线预览的交互式 HTML 作品，支持从任意历史节点继续分叉并跨模型对比成本与质量。',
-  category: 'html_app',
-  default_artifact_id: 'demo-artifact-001',
-  view_count: 1840,
-  fork_count: 126,
-  nodes: [
-    {
-      id: 'n1',
-      role: 'user',
-      content: '请用单文件 HTML + Three.js 制作一个可拖拽缩放的 3D 交互太阳系网页，包含八大行星公转轨道、悬停标签与深空星空背景。'
-    },
-    {
-      id: 'n2',
-      role: 'assistant',
-      content: '已生成自包含单文件 HTML，仅引用白名单资源库，并完成移动端与桌面端自适应视口优化。点击上方预览即可实时交互。',
-      reasoning: '先初始化场景与相机轨道控制器，再按比例创建太阳与八大行星纹理占位球体，最后添加轨道环与动画循环。',
-      model_name: 'deepseek-ai/DeepSeek-V3',
-      model_filing_no: '网信算备（待配置真实备案号）',
-      token_in: 680,
-      token_out: 1940,
-      est_cost_cny: 0.015,
-      artifact_id: 'demo-artifact-001'
+function buildDemoProject(targetSlug: string): PublicProject | null {
+  if (targetSlug === 'solar-system-3d') {
+    return {
+      id: 'demo-solar-system',
+      slug: 'solar-system-3d',
+      title: '3D 交互太阳系网页',
+      summary: '保留行星轨道动画、拖拽缩放与星尘背景，单文件直接在线运行，可回看两版生成产物。',
+      category: 'html_app',
+      visibility: 'public',
+      audit_status: 'approved',
+      is_verified: true,
+      cover_image_url: '/covers/solar-system.svg',
+      default_node_id: 'demo-n4',
+      default_artifact_id: 'demo-solar-v2',
+      view_count: 1840,
+      fork_count: 126,
+      is_owner: false,
+      created_at: '2026-12-28T09:00:00Z',
+      updated_at: '2026-12-28T09:05:40Z',
+      conversation_nodes: [
+        {
+          id: 'demo-n1',
+          branch_label: '主分支',
+          role: 'user',
+          content:
+            '请用单文件 HTML + Canvas 制作一个可拖拽缩放的 3D 太阳系网页，包含太阳与行星公转轨道、悬停标签和深空星尘背景。',
+          created_at: '2026-12-28T09:00:00Z'
+        },
+        {
+          id: 'demo-n2',
+          branch_label: '主分支',
+          role: 'assistant',
+          content:
+            '已完成初版：搭建 Canvas 渲染循环，绘制太阳、行星轨道与深空背景，并加入基础拖拽旋转与滚轮缩放。',
+          reasoning:
+            '先确定等距投影的轨道椭圆参数，再按公转周期分配角速度，最后用离屏画布生成星尘纹理降低每帧开销。',
+          model_provider: '硅基流动（SiliconFlow）',
+          model_name: 'deepseek-ai/DeepSeek-V3',
+          model_filing_no: '已完成生成式人工智能服务备案',
+          token_in: 420,
+          token_out: 1280,
+          est_cost_cny: 0.011,
+          ttft_ms: 380,
+          latency_ms: 5400,
+          artifact_id: 'demo-solar-v1',
+          created_at: '2026-12-28T09:00:35Z'
+        },
+        {
+          id: 'demo-n3',
+          branch_label: '主分支',
+          role: 'user',
+          content: '再把行星轨道改为可拖拽旋转，并加上星尘粒子背景，手机上也要流畅。',
+          created_at: '2026-12-28T09:05:00Z'
+        },
+        {
+          id: 'demo-n4',
+          branch_label: '主分支',
+          role: 'assistant',
+          content:
+            '已更新终版：加入惯性拖拽旋转、星尘粒子背景与移动端手指缩放适配，同时限制像素比避免手机掉帧。',
+          reasoning:
+            '把交互事件统一到 Pointer Events，粒子数量按屏幕宽度分档，渲染时按设备像素比上限 2 缩放。',
+          model_provider: '阿里云百炼（Bailian）',
+          model_name: 'qwen-max',
+          model_filing_no: '已完成生成式人工智能服务备案',
+          token_in: 360,
+          token_out: 1420,
+          est_cost_cny: 0.006,
+          ttft_ms: 320,
+          latency_ms: 4200,
+          artifact_id: 'demo-solar-v2',
+          created_at: '2026-12-28T09:05:40Z'
+        }
+      ],
+      artifacts: [
+        {
+          id: 'demo-solar-v1',
+          artifact_type: 'html',
+          title: '初版 · 八大行星轨道',
+          safety_checked: true,
+          created_at: '2026-12-28T09:00:35Z'
+        },
+        {
+          id: 'demo-solar-v2',
+          artifact_type: 'html',
+          title: '终版 · 拖拽交互与星尘背景',
+          safety_checked: true,
+          created_at: '2026-12-28T09:05:40Z'
+        }
+      ],
+      model_attributions: [
+        {
+          model_name: 'deepseek-ai/DeepSeek-V3',
+          provider: '硅基流动（SiliconFlow）',
+          filing_no: '已完成生成式人工智能服务备案'
+        },
+        {
+          model_name: 'qwen-max',
+          provider: '阿里云百炼（Bailian）',
+          filing_no: '已完成生成式人工智能服务备案'
+        }
+      ]
     }
-  ],
-  model_attributions: [
-    {
-      model_name: 'deepseek-ai/DeepSeek-V3',
-      provider: '硅基流动（SiliconFlow）',
-      filing_no: '上游已备案基础模型 · 请在生产环境配置真实备案号'
-    },
-    {
-      model_name: 'qwen-max',
-      provider: '阿里云百炼（Bailian）',
-      filing_no: '上游已备案基础模型 · 请在生产环境配置真实备案号'
-    }
-  ]
-}))
-
-const project = computed<PublicProjectDetail>(() => {
-  if (!detailError.value && detailRes.value?.data) {
-    return detailRes.value.data
   }
-  return fallbackProject.value
+
+  if (targetSlug === 'sea-ev-market-report') {
+    return {
+      id: 'demo-sea-ev-report',
+      slug: 'sea-ev-market-report',
+      title: '新能源出海商业研报',
+      summary: '含关键财务指标对比表与区域渗透率分析，支持一键切换历史版本，完整排版便于直接阅读与引用。',
+      category: 'doc_report',
+      visibility: 'public',
+      audit_status: 'approved',
+      is_verified: true,
+      cover_image_url: '',
+      default_node_id: 'demo-report-n2',
+      default_artifact_id: 'demo-report-md',
+      view_count: 1120,
+      fork_count: 53,
+      is_owner: false,
+      created_at: '2026-12-26T14:20:00Z',
+      updated_at: '2026-12-26T14:21:10Z',
+      conversation_nodes: [
+        {
+          id: 'demo-report-n1',
+          branch_label: '主分支',
+          role: 'user',
+          content:
+            '请整理一份 2026 年东南亚新能源出海商业研报，包含区域渗透率对比表、主要市场进入策略与关键风险提示，语言简洁面向业务团队。',
+          created_at: '2026-12-26T14:20:00Z'
+        },
+        {
+          id: 'demo-report-n2',
+          branch_label: '主分支',
+          role: 'assistant',
+          content:
+            '已完成研报正文：覆盖泰国、印尼、马来西亚与越南四个重点市场的渗透率对比、进入模式建议与供应链风险提示。',
+          reasoning:
+            '先对齐各国最新渗透率与关税政策口径，再用对比表格呈现差异，最后按短期与中期拆解可执行策略。',
+          model_provider: '月之暗面（Moonshot AI）',
+          model_name: 'moonshot-v1-32k',
+          model_filing_no: '已完成生成式人工智能服务备案',
+          token_in: 560,
+          token_out: 2380,
+          est_cost_cny: 0.031,
+          ttft_ms: 410,
+          latency_ms: 6800,
+          artifact_id: 'demo-report-md',
+          created_at: '2026-12-26T14:21:10Z'
+        }
+      ],
+      artifacts: [
+        {
+          id: 'demo-report-md',
+          artifact_type: 'markdown',
+          title: '2026 东南亚新能源出海研报',
+          source_code: [
+            '# 2026 东南亚新能源出海研报',
+            '',
+            '> 核心结论：本地化组装与渠道合作并行的品牌，在关税与物流成本上拥有更稳健的结构优势。',
+            '',
+            '## 一、市场渗透率对比',
+            '',
+            '| 市场 | 乘用车渗透率 | 增长驱动 | 进入建议 |',
+            '| --- | --- | --- | --- |',
+            '| 泰国 | 24% | 本地补贴与皮卡需求 | 优先本地组装 |',
+            '| 印尼 | 15% | 镍矿供应链与低价车型 | 绑定本地经销商 |',
+            '| 马来西亚 | 19% | 中产换购与充电网络 | 合作建充电站 |',
+            '| 越南 | 12% | 城市限摩政策 | 先以进口试水 |',
+            '',
+            '## 二、关键进入策略',
+            '',
+            '1. **本地化组装优先**：在泰国与印尼优先落地 CKD 组装，降低整车进口关税影响。',
+            '2. **渠道合作先行**：与本地大型经销商集团共建售后网络，缩短用户信任建立周期。',
+            '3. **金融方案配套**：联合本地银行推出低首付分期方案，提升首次购车转化率。',
+            '',
+            '## 三、风险提示',
+            '',
+            '- 区域补贴政策存在年度调整风险，需保留多国并行布局弹性。',
+            '- 充电基础设施密度不均衡，海外售后备件周转周期需提前规划。',
+            '',
+            '## 四、结论',
+            '',
+            '建议以泰国和印尼作为首站，用本地化组装与渠道合作建立样板市场，再向周边区域复制。'
+          ].join('\n'),
+          safety_checked: true,
+          created_at: '2026-12-26T14:21:10Z'
+        }
+      ],
+      model_attributions: [
+        {
+          model_name: 'moonshot-v1-32k',
+          provider: '月之暗面（Moonshot AI）',
+          filing_no: '已完成生成式人工智能服务备案'
+        },
+        {
+          model_name: 'deepseek-ai/DeepSeek-V3',
+          provider: '硅基流动（SiliconFlow）',
+          filing_no: '已完成生成式人工智能服务备案'
+        }
+      ]
+    }
+  }
+
+  return null
+}
+
+const errorStatus = computed(() => {
+  const err = detailError.value as { statusCode?: number; status?: number } | null
+  return err?.statusCode || err?.status || 0
+})
+const errorCode = computed(() => (detailError.value ? detailRes.value?.code : undefined))
+
+const actualProject = computed<PublicProject | null>(() => {
+  const res = detailRes.value
+  if (!res || res.code !== 0 || !res.data) return null
+  return res.data
 })
 
-const isDemoFallback = computed(() => Boolean(detailError.value) || !detailRes.value?.data)
+const isHardNotFound = computed(() => errorStatus.value === 404 || errorCode.value === 40401)
+const hasLoadFailure = computed(() => Boolean(detailError.value) || (!actualProject.value && !isHardNotFound.value))
+const demoProject = computed<PublicProject | null>(() => (hasLoadFailure.value ? buildDemoProject(slug.value) : null))
+const project = computed<PublicProject | null>(() => actualProject.value || demoProject.value)
+const usingDemoFallback = computed(() => !actualProject.value && Boolean(demoProject.value))
 
-const viewportMode = ref<'desktop' | 'mobile'>('desktop')
-const activeArtifactId = ref<string>(project.value.default_artifact_id || 'demo-artifact-001')
-const reloadSeed = ref(0)
+const isNotFound = computed(
+  () =>
+    !project.value &&
+    (isHardNotFound.value || (!detailError.value && !detailRes.value?.data))
+)
+const isUnavailable = computed(() => !project.value && !isNotFound.value)
+
+if (import.meta.server && requestEvent && isNotFound.value) {
+  setResponseStatus(requestEvent, 404)
+}
+
+const timelineNodes = computed<PublicProjectNode[]>(() => {
+  const p = project.value
+  if (!p) return []
+  if (p.conversation_nodes?.length) return p.conversation_nodes
+  return p.nodes || []
+})
+
+const allArtifacts = computed<PublicArtifact[]>(() => project.value?.artifacts || [])
+
+function isPlayableArtifact(artifact: PublicArtifact): boolean {
+  const type = (artifact.artifact_type || '').toLowerCase()
+  return type === 'html' || type === 'svg'
+}
+
+function isMarkdownArtifact(artifact: PublicArtifact): boolean {
+  const type = (artifact.artifact_type || '').toLowerCase()
+  return type === 'markdown' || type === 'mermaid'
+}
+
+function artifactSortValue(artifact: PublicArtifact): number {
+  if (!artifact.created_at) return 0
+  const value = new Date(artifact.created_at).getTime()
+  return Number.isNaN(value) ? 0 : value
+}
+
+const versionArtifacts = computed<PublicArtifact[]>(() => {
+  const p = project.value
+  if (!p) return []
+  const list = allArtifacts.value
+  if (p.category === 'doc_report') {
+    return list
+      .filter((artifact) => (artifact.artifact_type || '').toLowerCase() === 'markdown')
+      .sort((a, b) => artifactSortValue(a) - artifactSortValue(b))
+  }
+  const playable = list
+    .filter((artifact) => isPlayableArtifact(artifact))
+    .sort((a, b) => artifactSortValue(a) - artifactSortValue(b))
+  if (playable.length) return playable
+  return [...list].sort((a, b) => artifactSortValue(a) - artifactSortValue(b))
+})
+
+const activeArtifactId = ref('')
+
+function pickInitialArtifactId(p: PublicProject | null): string {
+  if (!p) return ''
+  const list = p.category === 'doc_report'
+    ? (p.artifacts || [])
+        .filter((artifact) => (artifact.artifact_type || '').toLowerCase() === 'markdown')
+        .sort((a, b) => artifactSortValue(a) - artifactSortValue(b))
+    : (() => {
+        const playable = (p.artifacts || [])
+          .filter((artifact) => isPlayableArtifact(artifact))
+          .sort((a, b) => artifactSortValue(a) - artifactSortValue(b))
+        if (playable.length) return playable
+        return [...(p.artifacts || [])].sort((a, b) => artifactSortValue(a) - artifactSortValue(b))
+      })()
+  if (p.default_artifact_id && list.some((artifact) => artifact.id === p.default_artifact_id)) {
+    return p.default_artifact_id
+  }
+  if (list.length) return list[list.length - 1].id
+  return p.default_artifact_id || ''
+}
 
 watch(
-  () => project.value.default_artifact_id,
-  (val) => {
-    if (val) activeArtifactId.value = val
-  }
+  [() => project.value?.id, () => project.value?.default_artifact_id],
+  () => {
+    activeArtifactId.value = pickInitialArtifactId(project.value)
+  },
+  { immediate: true }
 )
 
-const sandboxSrc = computed(() => {
-  const origin = (config.public.sandboxOrigin || 'http://sandbox.localhost').replace(/\/$/, '')
-  return `${origin}/render/${encodeURIComponent(activeArtifactId.value)}?v=${reloadSeed.value}`
+const activeArtifact = computed<PublicArtifact | null>(() => {
+  if (!versionArtifacts.value.length) return null
+  return (
+    versionArtifacts.value.find((artifact) => artifact.id === activeArtifactId.value) ||
+    versionArtifacts.value[versionArtifacts.value.length - 1] ||
+    null
+  )
 })
 
-const totalCost = computed(() =>
-  (project.value.nodes || []).reduce((sum, n) => sum + (n.est_cost_cny || 0), 0)
+const activeArtifactIndex = computed(() =>
+  versionArtifacts.value.findIndex((artifact) => artifact.id === activeArtifact.value?.id)
 )
+
+const sandboxOrigin = computed(() => String(config.public.sandboxOrigin || 'http://sandbox.localhost').replace(/\/+$/, ''))
+
+const activeSandboxSrc = computed(() => {
+  const artifact = activeArtifact.value
+  if (!artifact) return ''
+  if (artifact.sandbox_url) return artifact.sandbox_url
+  return `${sandboxOrigin.value}/render/${encodeURIComponent(artifact.id)}`
+})
+
+const activeArtifactCaption = computed(() => {
+  const artifact = activeArtifact.value
+  if (!artifact) return ''
+  const version = activeArtifactIndex.value >= 0 ? `v${activeArtifactIndex.value + 1}` : ''
+  const title = artifact.title || artifact.artifact_type
+  return [version, title].filter(Boolean).join(' · ')
+})
+
+const activeMarkdownSource = computed(() => {
+  const artifact = activeArtifact.value
+  if (!artifact) return ''
+  if (isMarkdownArtifact(artifact) && artifact.source_code) {
+    if (artifact.artifact_type.toLowerCase() === 'mermaid') {
+      return '```mermaid\n' + artifact.source_code + '\n```'
+    }
+    return artifact.source_code
+  }
+  return ''
+})
+
+const reportMarkdown = computed(() => {
+  const p = project.value
+  if (!p) return ''
+  const active = activeArtifact.value
+  if (active) {
+    if (isMarkdownArtifact(active) && activeMarkdownSource.value) return activeMarkdownSource.value
+    if (p.category !== 'doc_report' && active.source_code && active.source_code.trim()) {
+      return active.source_code
+    }
+  }
+  if (p.category === 'doc_report') {
+    const markdownArtifact = p.artifacts?.find(
+      (artifact) => (artifact.artifact_type || '').toLowerCase() === 'markdown' && artifact.source_code
+    )
+    if (markdownArtifact?.source_code) return markdownArtifact.source_code
+  }
+  const lastAssistant = [...timelineNodes.value].reverse().find((node) => node.role === 'assistant' && node.content)
+  return lastAssistant?.content || p.summary || ''
+})
+
+const reportHeadings = computed(() => extractMarkdownHeadings(reportMarkdown.value))
+
+const activeImageUrl = computed(() => {
+  const artifact = activeArtifact.value
+  if (!artifact || artifact.artifact_type.toLowerCase() !== 'image') return ''
+  return artifact.oss_url || artifact.sandbox_url || ''
+})
+
+const isDocReport = computed(() => project.value?.category === 'doc_report')
+
+const activeArtifactMode = computed<'sandbox' | 'markdown' | 'image' | 'empty'>(() => {
+  if (!project.value) return 'empty'
+  if (isDocReport.value) return reportMarkdown.value ? 'markdown' : 'empty'
+  const artifact = activeArtifact.value
+  if (!artifact) return 'empty'
+  if (isPlayableArtifact(artifact)) return 'sandbox'
+  if (isMarkdownArtifact(artifact)) return 'markdown'
+  if ((artifact.artifact_type || '').toLowerCase() === 'image') return activeImageUrl.value ? 'image' : 'empty'
+  return artifact.source_code || artifact.sandbox_url ? 'markdown' : 'empty'
+})
+
+function selectArtifact(artifactId?: string) {
+  if (!artifactId) return
+  if (!allArtifacts.value.some((artifact) => artifact.id === artifactId)) return
+  activeArtifactId.value = artifactId
+}
+
+function nodeCanShowArtifact(node: PublicProjectNode): boolean {
+  if (!node.artifact_id) return false
+  return allArtifacts.value.some((artifact) => artifact.id === node.artifact_id)
+}
+
+function isActiveNodeArtifact(node: PublicProjectNode): boolean {
+  return Boolean(node.artifact_id && node.artifact_id === activeArtifactId.value)
+}
 
 const totalTokens = computed(() =>
-  (project.value.nodes || []).reduce((sum, n) => sum + (n.token_in || 0) + (n.token_out || 0), 0)
+  timelineNodes.value.reduce((sum, node) => sum + (node.token_in || 0) + (node.token_out || 0), 0)
 )
 
-const modelAttributions = computed<ModelAttribution[]>(() => {
-  if (project.value.model_attributions?.length) return project.value.model_attributions
+function nodeTokenTotal(node: PublicProjectNode): number {
+  return (node.token_in || 0) + (node.token_out || 0)
+}
+
+function formatDateTime(iso?: string): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  const year = date.getUTCFullYear()
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(date.getUTCDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function formatLatency(ms?: number): string {
+  if (!ms || ms <= 0) return ''
+  if (ms < 1000) return `${ms}ms`
+  return `${(ms / 1000).toFixed(1)}s`
+}
+
+function categoryLabel(category?: string): string {
+  switch (category) {
+    case 'html_app':
+      return '可运行网页 / 小游戏'
+    case 'doc_report':
+      return '商业研报 / 图文'
+    case 'image_gallery':
+      return '图文对比画廊'
+    default:
+      return 'AI 作品'
+  }
+}
+
+const visibilityLabels: Record<string, string> = {
+  private: '私有（仅自己可见）',
+  unlisted: '仅链接可见',
+  public: '公开'
+}
+
+function visibilityLabel(value?: string): string {
+  if (!value) return '—'
+  return visibilityLabels[value] || value
+}
+
+const modelDisclosures = computed<ModelAttribution[]>(() => {
+  const p = project.value
+  if (!p) return []
+  if (p.model_attributions?.length) {
+    return p.model_attributions.map((item) => ({
+      model_name: item.model_name,
+      provider: item.provider || '已备案上游模型渠道',
+      filing_no: item.filing_no || '备案号以模型提供方公示为准'
+    }))
+  }
+  if (p.model_filings?.length) {
+    return p.model_filings.map((item) => ({
+      model_name: item.model_name,
+      provider: '已备案上游模型渠道',
+      filing_no: item.model_filing_no || '备案号以模型提供方公示为准'
+    }))
+  }
   const seen = new Map<string, ModelAttribution>()
-  for (const node of project.value.nodes || []) {
-    if (node.model_name && !seen.has(node.model_name)) {
-      seen.set(node.model_name, {
-        model_name: node.model_name,
-        provider: '已备案上游模型渠道',
-        filing_no: node.model_filing_no || '请在后端模型注册表补齐官方备案号'
-      })
-    }
+  for (const node of timelineNodes.value) {
+    if (!node.model_name || seen.has(node.model_name)) continue
+    seen.set(node.model_name, {
+      model_name: node.model_name,
+      provider: node.model_provider || '已备案上游模型渠道',
+      filing_no: node.model_filing_no || '备案号以模型提供方公示为准'
+    })
   }
   return Array.from(seen.values())
 })
 
-function switchToNodeArtifact(node: TimelineNode) {
-  if (node.artifact_id) {
-    activeArtifactId.value = node.artifact_id
-    reloadSeed.value += 1
+const primaryModelName = computed(() => {
+  const assistant = timelineNodes.value.find((node) => node.role === 'assistant' && node.model_name)
+  return assistant?.model_name || modelDisclosures.value[0]?.model_name || '未标注模型'
+})
+
+const visibility = ref<Visibility>('private')
+const savingVisibility = ref(false)
+const visibilityMessage = ref('')
+const visibilityTone = ref<'success' | 'error' | ''>('')
+
+watch(
+  () => project.value?.id,
+  () => {
+    const raw = (project.value?.visibility || 'private') as Visibility
+    visibility.value = raw === 'public' || raw === 'unlisted' ? raw : 'private'
+    visibilityMessage.value = ''
+    visibilityTone.value = ''
+  },
+  { immediate: true }
+)
+
+function onVisibilityChange(event: Event) {
+  const selectEl = event.target as HTMLSelectElement
+  const next = selectEl.value as Visibility
+  if (next === visibility.value) return
+  patchVisibility(next, selectEl)
+}
+
+async function patchVisibility(next: Visibility, selectEl: HTMLSelectElement | null) {
+  const p = project.value
+  if (!p || savingVisibility.value) return
+  const prev = visibility.value
+  savingVisibility.value = true
+  visibilityMessage.value = ''
+  visibilityTone.value = ''
+
+  const resetSelect = () => {
+    visibility.value = prev
+    if (selectEl) selectEl.value = prev
+  }
+
+  try {
+    const base = String(config.public.apiBase || '/api').replace(/\/+$/, '')
+    const response = await fetch(`${base}/v1/projects/${encodeURIComponent(p.id)}/visibility`, {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify({ visibility: next })
+    })
+
+    let body: ApiEnvelope<VisibilityResult> | null = null
+    try {
+      body = (await response.json()) as ApiEnvelope<VisibilityResult>
+    } catch {
+      body = null
+    }
+
+    if (response.ok && (!body || body.code === 0)) {
+      visibility.value = next
+      if (selectEl) selectEl.value = next
+      const auditStatus = body?.data?.audit_status
+      if (next === 'public') {
+        visibilityMessage.value =
+          auditStatus === 'approved'
+            ? '已设为公开，作品将在发现页展示。'
+            : '已设为公开，内容审核通过后将在发现页展示。'
+      } else if (next === 'unlisted') {
+        visibilityMessage.value = '已设为仅链接可见，持有链接的人可以访问。'
+      } else {
+        visibilityMessage.value = '已设为私有，仅你自己可见。'
+      }
+      visibilityTone.value = 'success'
+      return
+    }
+
+    const code = body?.code
+    if (code === 40101 || response.status === 401) {
+      resetSelect()
+      visibilityMessage.value = '请先登录后再修改作品可见性。'
+      visibilityTone.value = 'error'
+      openAuthModal()
+      return
+    }
+
+    if (code === 40002) {
+      resetSelect()
+      const rawCategories = (body?.data as { categories?: unknown } | undefined)?.categories
+      const categoryText = Array.isArray(rawCategories)
+        ? rawCategories.filter((item): item is string => typeof item === 'string').join('、')
+        : ''
+      visibilityMessage.value = categoryText
+        ? `检测到未脱敏的高危信息（${categoryText}），请先处理后再切换可见性。`
+        : '检测到未脱敏的高危信息，请先处理后再切换可见性。'
+      visibilityTone.value = 'error'
+      return
+    }
+
+    if (code === 40301) {
+      resetSelect()
+      visibilityMessage.value = '内容审核未通过，暂时无法公开该作品。'
+      visibilityTone.value = 'error'
+      return
+    }
+
+    resetSelect()
+    visibilityMessage.value = body?.message || '修改失败，请稍后重试。'
+    visibilityTone.value = 'error'
+  } catch {
+    resetSelect()
+    visibilityMessage.value = '网络异常，修改失败，请稍后重试。'
+    visibilityTone.value = 'error'
+  } finally {
+    savingVisibility.value = false
   }
 }
 
+const reportOpen = ref(false)
+const reportReason = ref('侵权或抄袭')
+const reportDetail = ref('')
+const copiedReportLink = ref(false)
+const reportReasons = ['侵权或抄袭', '违规或有害内容', '泄露个人隐私', '虚假误导信息', '其他问题']
+
+const reportLink = computed(() => {
+  const origin = requestUrl.origin
+  return `${origin}/p/${encodeURIComponent(project.value?.slug || slug.value)}`
+})
+
+const reportMailto = computed(() => {
+  const title = project.value?.title || slug.value
+  const subject = encodeURIComponent(`举报作品：${title}`)
+  const body = encodeURIComponent(
+    `作品链接：${reportLink.value}\n举报类型：${reportReason.value}\n补充说明：${reportDetail.value || '（无）'}`
+  )
+  return `mailto:report@forkcraft.ai?subject=${subject}&body=${body}`
+})
+
+async function copyReportLink() {
+  try {
+    await navigator.clipboard.writeText(reportLink.value)
+    copiedReportLink.value = true
+    setTimeout(() => {
+      copiedReportLink.value = false
+    }, 1800)
+  } catch {
+    copiedReportLink.value = false
+  }
+}
+
+const defaultOgImage = new URL('/covers/solar-system.svg', requestUrl.origin).toString()
+const seoTitle = computed(() => (project.value ? `${project.value.title} — ForkCraft 作品展示` : '作品未找到 — ForkCraft'))
+const seoDescription = computed(
+  () => project.value?.summary || '浏览 ForkCraft 复刻工坊上的可运行 AI 作品与结构化研报。'
+)
+const seoOgImage = computed(() => {
+  const cover = project.value?.cover_image_url
+  if (!cover) return defaultOgImage
+  try {
+    return new URL(cover, requestUrl.origin).toString()
+  } catch {
+    return defaultOgImage
+  }
+})
+
 useSeoMeta({
-  title: () => `${project.value.title} — ForkCraft 作品展示`,
-  description: () => project.value.summary,
-  ogTitle: () => project.value.title,
-  ogDescription: () => project.value.summary,
-  ogImage: () => project.value.cover_image_url || undefined,
+  title: () => seoTitle.value,
+  description: () => seoDescription.value,
+  ogTitle: () => (project.value?.title || seoTitle.value),
+  ogDescription: () => seoDescription.value,
+  ogImage: () => seoOgImage.value,
   ogType: 'article',
-  twitterCard: 'summary_large_image'
+  twitterCard: 'summary_large_image',
+  twitterTitle: () => (project.value?.title || seoTitle.value),
+  twitterDescription: () => seoDescription.value,
+  robots: () => (project.value ? 'index,follow' : 'noindex,follow')
 })
 </script>
 
 <template>
-  <div class="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-    <div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-      <div class="max-w-3xl">
-        <div class="flex items-center gap-2 text-xs text-[#858585]">
-          <NuxtLink to="/" class="transition-colors hover:text-[#222222]">发现作品</NuxtLink>
-          <span>/</span>
-          <span class="text-[#606060]">{{ project.slug }}</span>
+  <div class="fc-detail-backdrop">
+    <div v-if="!project" class="fc-detail-sheet fc-notfound">
+      <span class="fc-num text-[48px] font-black leading-none text-[#D0D4DA]">{{ isNotFound ? '404' : '···' }}</span>
+      <h1 class="text-xl font-black text-[#222222]">
+        {{ isNotFound ? '作品不存在或尚未公开' : '作品暂时无法加载' }}
+      </h1>
+      <p class="max-w-[420px] text-sm leading-relaxed text-[#606060]">
+        {{
+          isNotFound
+            ? '该作品可能已被设为私有、已删除，或访问链接有误。'
+            : '服务暂时不太稳定，请稍后重试，或先返回发现页看看其他作品。'
+        }}
+      </p>
+      <div class="mt-2 flex flex-wrap items-center justify-center gap-2">
+        <button
+          v-if="isUnavailable"
+          type="button"
+          class="fc-btn fc-btn-primary px-4 py-2 text-sm"
+          @click="refreshDetail()"
+        >
+          重新加载
+        </button>
+        <NuxtLink to="/" class="fc-btn fc-btn-secondary px-4 py-2 text-sm">返回发现页</NuxtLink>
+      </div>
+    </div>
+
+    <div v-else class="fc-detail-sheet">
+      <div class="detail-toolbar">
+        <NuxtLink to="/" class="inline-flex items-center gap-1 text-xs font-semibold text-[#606060] hover:text-[#222222]">
+          <span aria-hidden="true">←</span>
+          <span>发现作品</span>
+        </NuxtLink>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="fc-badge border border-[#E2E2E2] bg-[#F7F7F7] text-[#606060]">{{ categoryLabel(project.category) }}</span>
+          <span v-if="project.is_verified" class="fc-badge bg-[#FA5C5C] text-white">✓ 实测对比</span>
           <span
-            v-if="isDemoFallback"
-            class="ml-2 rounded-[3px] border border-[#F3DFA8] bg-[#FFF9E8] px-2 py-0.5 text-[11px] text-[#8A6400]"
+            v-if="usingDemoFallback"
+            class="fc-badge border border-[#F3DFA8] bg-[#FFF9E8] text-[#8A6400]"
           >
-            示例作品
+            示例内容
           </span>
         </div>
-        <h1 class="mt-2 text-2xl font-bold tracking-tight text-[#222222] sm:text-3xl">
-          {{ project.title }}
-        </h1>
-        <p class="mt-2 text-sm leading-relaxed text-[#606060]">
-          {{ project.summary }}
-        </p>
       </div>
 
-      <div class="flex shrink-0 flex-wrap items-center gap-2.5">
-        <NuxtLink :to="`/studio/${project.id}`" class="fc-btn fc-btn-primary px-4 py-2 text-sm">
-          从此刻继续分叉对比
-        </NuxtLink>
-      </div>
-    </div>
+      <div class="detail-stage">
+        <SandboxFrame
+          v-if="activeArtifactMode === 'sandbox'"
+          :src="activeSandboxSrc"
+          :title="`${project.title} 在线预览`"
+          :caption="activeArtifactCaption"
+        />
 
-    <div class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-      <div class="fc-card px-4 py-3">
-        <p class="text-[11px] text-[#858585]">创作轮次</p>
-        <p class="fc-num mt-0.5 text-lg font-bold text-[#222222]">{{ (project.nodes || []).length }}</p>
-      </div>
-      <div class="fc-card px-4 py-3">
-        <p class="text-[11px] text-[#858585]">累计 Token</p>
-        <p class="fc-num mt-0.5 text-lg font-bold text-[#222222]">{{ totalTokens.toLocaleString() }}</p>
-      </div>
-      <div class="fc-card px-4 py-3">
-        <p class="text-[11px] text-[#858585]">预估花费</p>
-        <p class="fc-num mt-0.5 text-lg font-bold text-[#16A34A]">¥{{ totalCost.toFixed(3) }}</p>
-      </div>
-      <div class="fc-card px-4 py-3">
-        <p class="text-[11px] text-[#858585]">在线预览</p>
-        <p class="mt-0.5 text-sm font-semibold text-[#FA5C5C]">独立隔离播放</p>
-      </div>
-    </div>
-
-    <section class="fc-card mt-6 overflow-hidden">
-      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8E8E8] bg-white px-4 py-2.5">
-        <div class="flex items-center gap-2 text-xs">
-          <span class="h-2.5 w-2.5 rounded-full bg-[#16A34A]"></span>
-          <span class="font-medium text-[#222222]">在线运行视图</span>
-        </div>
-
-        <div class="flex items-center gap-1.5 text-xs">
-          <button
-            type="button"
-            class="rounded-[3px] px-2.5 py-1 transition-colors"
-            :class="viewportMode === 'desktop' ? 'bg-[#222222] text-white' : 'text-[#606060] hover:text-[#222222]'"
-            @click="viewportMode = 'desktop'"
-          >
-            桌面视口
-          </button>
-          <button
-            type="button"
-            class="rounded-[3px] px-2.5 py-1 transition-colors"
-            :class="viewportMode === 'mobile' ? 'bg-[#222222] text-white' : 'text-[#606060] hover:text-[#222222]'"
-            @click="viewportMode = 'mobile'"
-          >
-            移动视口
-          </button>
-          <button
-            type="button"
-            class="rounded-[3px] border border-[#DADADA] px-2.5 py-1 text-[#606060] transition-colors hover:border-[#BCBCBC] hover:text-[#222222]"
-            @click="reloadSeed += 1"
-          >
-            刷新预览
-          </button>
-        </div>
-      </div>
-
-      <div class="flex justify-center bg-[#F9F9F9] p-3 sm:p-5">
-        <div
-          class="overflow-hidden rounded-[3px] border border-[#E8E8E8] bg-white transition-all duration-200"
-          :class="viewportMode === 'mobile' ? 'h-[600px] w-[375px]' : 'h-[500px] w-full'"
-        >
-          <iframe
-            :key="`${activeArtifactId}-${reloadSeed}`"
-            :src="sandboxSrc"
-            title="ForkCraft 作品在线预览"
-            sandbox="allow-scripts allow-forms allow-popups"
-            referrerpolicy="no-referrer"
-            class="h-full w-full border-0 bg-white"
-          ></iframe>
-        </div>
-      </div>
-    </section>
-
-    <section class="mt-10">
-      <div class="flex flex-wrap items-end justify-between gap-2">
-        <h2 class="text-xl font-bold text-[#222222]">创作过程记录</h2>
-        <span class="text-xs text-[#858585]">点击含作品的回复节点可切换上方预览版本</span>
-      </div>
-
-      <div class="mt-4 space-y-4">
-        <article v-for="(node, idx) in project.nodes || []" :key="node.id" class="fc-card p-5">
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div class="flex items-center gap-2">
-              <span
-                class="fc-badge"
-                :class="node.role === 'user' ? 'bg-[#F4F4F4] text-[#606060]' : 'bg-[#FDECEC] text-[#FA5C5C]'"
+        <section v-else-if="activeArtifactMode === 'markdown'" class="report-stage">
+          <aside v-if="reportHeadings.length" class="report-toc" aria-label="研报目录">
+            <p class="report-toc-title">目录</p>
+            <ul class="report-toc-list">
+              <li
+                v-for="heading in reportHeadings"
+                :key="heading.id"
+                :class="{ 'pl-3': heading.level === 2 }"
               >
-                {{ node.role === 'user' ? '用户需求' : '模型输出' }} #{{ idx + 1 }}
-              </span>
-              <span v-if="node.model_name" class="fc-num text-[#606060]">{{ node.model_name }}</span>
-            </div>
-
-            <div class="flex items-center gap-3 text-[#858585]">
-              <span v-if="node.est_cost_cny" class="fc-num text-[#16A34A]">¥{{ node.est_cost_cny.toFixed(3) }}</span>
-              <button
-                v-if="node.artifact_id"
-                type="button"
-                class="rounded-[3px] border border-[#F5C2C2] bg-[#FDECEC] px-2.5 py-0.5 text-[#FA5C5C] transition-colors hover:bg-[#FBDADA]"
-                @click="switchToNodeArtifact(node)"
-              >
-                查看此版本
-              </button>
-            </div>
+                <a :href="`#${heading.id}`" class="report-toc-link">{{ heading.text }}</a>
+              </li>
+            </ul>
+          </aside>
+          <div class="report-body">
+            <SafeMarkdown :source="reportMarkdown" />
           </div>
+        </section>
 
-          <details v-if="node.reasoning" class="mt-3 rounded-[3px] border border-[#E8E8E8] bg-[#F9F9F9] p-3 text-xs text-[#606060]">
-            <summary class="cursor-pointer font-medium text-[#222222]">查看思考过程</summary>
-            <p class="mt-2 whitespace-pre-wrap leading-relaxed">{{ node.reasoning }}</p>
-          </details>
+        <section v-else-if="activeArtifactMode === 'image'" class="bg-[#F9F9F9] p-5">
+          <div class="flex justify-center overflow-hidden rounded-[3px] border border-[#E8E8E8] bg-white p-3">
+            <img
+              :src="activeImageUrl"
+              :alt="project.title"
+              class="max-h-[560px] max-w-full object-contain"
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+        </section>
 
-          <p class="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-[#222222]">{{ node.content }}</p>
-        </article>
-      </div>
-    </section>
+        <section v-else class="flex flex-col items-center justify-center gap-2 bg-[#F9F9F9] px-6 py-14 text-center">
+          <p class="text-sm font-semibold text-[#222222]">该作品暂无可展示的预览内容</p>
+          <p class="text-xs text-[#858585]">你可以在下方查看完整对话过程与作品信息。</p>
+        </section>
 
-    <section class="fc-card mt-10 p-5">
-      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h3 class="text-sm font-semibold text-[#222222]">生成模型合规与备案公示</h3>
-          <p class="mt-1 text-xs text-[#606060]">
-            本作品涉及的内容由以下已备案大模型服务生成，仅作创作记录与对比评测；如发现违规内容请联系平台处理。
-          </p>
+        <div v-if="versionArtifacts.length" class="version-bar">
+          <span class="shrink-0 text-[11.5px] font-bold text-[#858585]">版本时间轴</span>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button
+              v-for="(artifact, index) in versionArtifacts"
+              :key="artifact.id"
+              type="button"
+              class="version-pill"
+              :class="{ active: artifact.id === activeArtifactId }"
+              :aria-pressed="artifact.id === activeArtifactId"
+              @click="selectArtifact(artifact.id)"
+            >
+              <span class="fc-num font-bold">v{{ index + 1 }}</span>
+              <span class="max-w-[180px] truncate">{{ artifact.title || '生成版本' }}</span>
+            </button>
+          </div>
         </div>
-        <span class="shrink-0 rounded-[3px] border border-[#E8E8E8] px-3 py-1 text-[11px] text-[#858585]">
-          内容已经过合规审核
-        </span>
       </div>
 
-      <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div v-for="attr in modelAttributions" :key="attr.model_name" class="fc-subpanel px-4 py-3 text-xs">
-          <p class="fc-num font-semibold text-[#FA5C5C]">{{ attr.model_name }}</p>
-          <p class="mt-1 text-[#606060]">服务提供方：{{ attr.provider }}</p>
-          <p class="mt-0.5 text-[#858585]">备案信息：{{ attr.filing_no }}</p>
+      <div class="detail-content">
+        <div class="min-w-0">
+          <section class="detail-main-head">
+            <div class="flex flex-wrap items-center gap-2 text-xs text-[#858585]">
+              <span>作品编号</span>
+              <span class="fc-num text-[#606060]">{{ project.slug }}</span>
+              <span>·</span>
+              <span>{{ formatDateTime(project.created_at) }} 发布</span>
+            </div>
+            <h1 class="mt-2 text-[24px] font-black leading-[1.3] tracking-tight text-[#222222]">
+              {{ project.title }}
+            </h1>
+            <p class="mt-2 max-w-[640px] text-sm leading-relaxed text-[#606060]">
+              {{ project.summary || '创作者暂未填写作品简介。' }}
+            </p>
+            <div class="mt-4 flex flex-wrap items-center gap-3">
+              <NuxtLink
+                :to="`/studio/${project.id}`"
+                class="fc-btn fc-btn-primary px-4 py-2 text-sm"
+              >
+                Fork 并换模型对比
+              </NuxtLink>
+              <span class="inline-flex items-center gap-1.5 text-xs text-[#858585]">
+                <span>主实测模型</span>
+                <ModelCostBadge :model-name="primaryModelName" :show-cost="false" size="md" />
+              </span>
+            </div>
+          </section>
+
+          <section class="mt-7">
+            <div class="mb-3 flex items-center justify-between gap-2">
+              <h2 class="text-sm font-extrabold text-[#222222]">过程时间轴</h2>
+              <span class="fc-num text-[11.5px] text-[#858585]">
+                {{ timelineNodes.length }} 轮对话 · {{ totalTokens.toLocaleString() }} Token
+              </span>
+            </div>
+
+            <div v-if="timelineNodes.length" class="flex flex-col gap-3">
+              <article
+                v-for="node in timelineNodes"
+                :key="node.id"
+                class="turn-card"
+                :class="{
+                  'turn-card-active': node.role === 'assistant' && isActiveNodeArtifact(node),
+                  'turn-card-user': node.role === 'user'
+                }"
+              >
+                <header class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span
+                      class="fc-badge"
+                      :class="
+                        node.role === 'user'
+                          ? 'border border-[#E2E2E2] bg-[#F7F7F7] text-[#606060]'
+                          : 'bg-[#FA5C5C] text-white'
+                      "
+                    >
+                      {{ node.role === 'user' ? '我' : node.role === 'assistant' ? '模型回复' : '系统' }}
+                    </span>
+                    <span v-if="node.branch_label" class="text-[11px] text-[#858585]">{{ node.branch_label }}</span>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <ModelCostBadge
+                      v-if="node.role === 'assistant' && node.model_name"
+                      :model-name="node.model_name"
+                      :cost="node.est_cost_cny"
+                    />
+                    <span v-else-if="node.role === 'assistant'" class="text-[11px] text-[#858585]">AI 助手</span>
+                  </div>
+                </header>
+
+                <p class="turn-content">{{ node.content }}</p>
+
+                <details v-if="node.reasoning" class="turn-reasoning">
+                  <summary>查看思考过程</summary>
+                  <p class="mt-1.5 whitespace-pre-wrap">{{ node.reasoning }}</p>
+                </details>
+
+                <footer
+                  v-if="node.role === 'assistant' && (nodeTokenTotal(node) || node.latency_ms || nodeCanShowArtifact(node))"
+                  class="flex flex-wrap items-center gap-2 border-t border-[#EFEFEF] pt-2 text-[11px] text-[#858585]"
+                >
+                  <span v-if="nodeTokenTotal(node)" class="fc-num">Token {{ nodeTokenTotal(node).toLocaleString() }}</span>
+                  <span v-if="node.ttft_ms" class="fc-num">首字 {{ formatLatency(node.ttft_ms) }}</span>
+                  <span v-if="node.latency_ms" class="fc-num">耗时 {{ formatLatency(node.latency_ms) }}</span>
+                  <button
+                    v-if="nodeCanShowArtifact(node)"
+                    type="button"
+                    class="turn-artifact-btn"
+                    :class="{ active: isActiveNodeArtifact(node) }"
+                    @click="selectArtifact(node.artifact_id)"
+                  >
+                    {{ isActiveNodeArtifact(node) ? '当前展示此版本' : '查看该版本' }}
+                  </button>
+                </footer>
+              </article>
+            </div>
+            <div v-else class="fc-card px-4 py-8 text-center text-xs text-[#858585]">
+              该作品暂无公开的对话过程记录。
+            </div>
+          </section>
         </div>
+
+        <aside class="min-w-0 space-y-4">
+          <section class="fc-card p-4">
+            <h2 class="text-sm font-extrabold text-[#222222]">作品信息</h2>
+            <dl class="meta-table mt-3">
+              <div class="meta-row">
+                <dt>作品编号</dt>
+                <dd class="fc-num break-all">{{ project.slug }}</dd>
+              </div>
+              <div class="meta-row">
+                <dt>作品类型</dt>
+                <dd>{{ categoryLabel(project.category) }}</dd>
+              </div>
+              <div class="meta-row">
+                <dt>可见性</dt>
+                <dd>{{ visibilityLabel(project.is_owner ? visibility : project.visibility) }}</dd>
+              </div>
+              <div class="meta-row">
+                <dt>实测模型</dt>
+                <dd>
+                  <div v-if="modelDisclosures.length" class="flex flex-wrap items-center gap-1.5">
+                    <ModelCostBadge
+                      v-for="item in modelDisclosures"
+                      :key="item.model_name"
+                      :model-name="item.model_name"
+                      :show-cost="false"
+                    />
+                    <span class="text-[11.5px] text-[#606060]">{{ modelDisclosures.length }} 个模型</span>
+                  </div>
+                  <span v-else>—</span>
+                </dd>
+              </div>
+              <div class="meta-row">
+                <dt>浏览量</dt>
+                <dd class="fc-num">{{ (project.view_count || 0).toLocaleString() }}</dd>
+              </div>
+              <div class="meta-row">
+                <dt>Fork 次数</dt>
+                <dd class="fc-num">{{ (project.fork_count || 0).toLocaleString() }}</dd>
+              </div>
+              <div class="meta-row">
+                <dt>创建时间</dt>
+                <dd class="fc-num">{{ formatDateTime(project.created_at) }}</dd>
+              </div>
+              <div class="meta-row">
+                <dt>最近更新</dt>
+                <dd class="fc-num">{{ formatDateTime(project.updated_at) }}</dd>
+              </div>
+              <div class="meta-row">
+                <dt>在线运行</dt>
+                <dd>{{ project.category === 'html_app' ? '支持桌面与手机视口' : '图文沉浸阅读' }}</dd>
+              </div>
+            </dl>
+
+            <div v-if="project.is_owner" class="mt-4 border-t border-[#E8E8E8] pt-3">
+              <label for="visibility-select" class="block text-[11.5px] font-bold text-[#606060]">
+                切换作品可见性
+              </label>
+              <select
+                id="visibility-select"
+                class="fc-input mt-1.5 w-full text-xs"
+                :value="visibility"
+                :disabled="savingVisibility"
+                @change="onVisibilityChange"
+              >
+                <option value="private">私有（仅自己可见）</option>
+                <option value="unlisted">仅链接可见</option>
+                <option value="public">公开（所有人可发现）</option>
+              </select>
+              <p
+                v-if="visibilityMessage"
+                class="mt-2 text-[11.5px] leading-relaxed"
+                :class="visibilityTone === 'success' ? 'text-[#16A34A]' : 'text-[#DC2626]'"
+                role="status"
+              >
+                {{ visibilityMessage }}
+              </p>
+            </div>
+          </section>
+
+          <section class="fc-card p-4">
+            <h2 class="text-sm font-extrabold text-[#222222]">上游模型备案公示</h2>
+            <p class="mt-1 text-[11.5px] leading-relaxed text-[#858585]">
+              本作品涉及的模型名称与合规备案信息如下：
+            </p>
+            <ul v-if="modelDisclosures.length" class="mt-3 space-y-2.5">
+              <li
+                v-for="item in modelDisclosures"
+                :key="`${item.model_name}-${item.filing_no}`"
+                class="rounded-[3px] border border-[#E8E8E8] bg-[#F9F9F9] px-3 py-2.5"
+              >
+                <div class="flex items-start gap-2">
+                  <ModelCostBadge :model-name="item.model_name" :show-cost="false" />
+                  <div class="min-w-0">
+                    <p class="break-all text-xs font-bold text-[#222222]">{{ item.model_name }}</p>
+                    <p class="mt-0.5 text-[11px] text-[#606060]">{{ item.provider || '已备案上游模型渠道' }}</p>
+                    <p class="mt-1.5">
+                      <span class="fc-badge inline-block whitespace-normal border border-[#D8E8DC] bg-[#F0FAF3] text-left text-[10.5px] font-semibold leading-snug text-[#166534]">
+                        备案号：{{ item.filing_no || '备案号以模型提供方公示为准' }}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+              </li>
+            </ul>
+            <p v-else class="mt-3 text-xs text-[#858585]">本作品未记录模型备案信息。</p>
+          </section>
+
+          <section class="fc-card p-4">
+            <h2 class="text-sm font-extrabold text-[#222222]">举报入口</h2>
+            <p class="mt-1 text-[11.5px] leading-relaxed text-[#858585]">
+              如发现侵权、违规或泄露隐私内容，欢迎及时反馈，我们会尽快核查处理。
+            </p>
+            <button
+              type="button"
+              class="fc-btn fc-btn-secondary mt-3 w-full px-3 py-1.5 text-xs"
+              :aria-expanded="reportOpen"
+              @click="reportOpen = !reportOpen"
+            >
+              {{ reportOpen ? '收起举报表单' : '举报该作品' }}
+            </button>
+
+            <div v-if="reportOpen" class="mt-3 space-y-2.5 border-t border-[#E8E8E8] pt-3">
+              <div>
+                <label for="report-reason" class="block text-[11.5px] font-bold text-[#606060]">举报类型</label>
+                <select id="report-reason" v-model="reportReason" class="fc-input mt-1 w-full text-xs">
+                  <option v-for="reason in reportReasons" :key="reason" :value="reason">{{ reason }}</option>
+                </select>
+              </div>
+              <div>
+                <label for="report-detail" class="block text-[11.5px] font-bold text-[#606060]">补充说明</label>
+                <textarea
+                  id="report-detail"
+                  v-model="reportDetail"
+                  rows="3"
+                  maxlength="500"
+                  class="fc-input mt-1 w-full text-xs"
+                  placeholder="请描述具体问题，便于我们快速定位"
+                ></textarea>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <a :href="reportMailto" class="fc-btn fc-btn-primary px-3 py-1.5 text-xs">发送举报邮件</a>
+                <button type="button" class="fc-btn fc-btn-secondary px-3 py-1.5 text-xs" @click="copyReportLink">
+                  {{ copiedReportLink ? '链接已复制' : '复制作品链接' }}
+                </button>
+              </div>
+            </div>
+          </section>
+        </aside>
       </div>
-    </section>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.fc-detail-backdrop {
+  min-height: calc(100vh - 50px);
+  background: #eaecef;
+  padding: 20px 20px 48px;
+}
+
+.fc-detail-sheet {
+  max-width: 1020px;
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid #dadada;
+  border-radius: 3px;
+  background: #ffffff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+}
+
+.fc-notfound {
+  display: flex;
+  max-width: 560px;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 64px 24px;
+  text-align: center;
+}
+
+.detail-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid #e8e8e8;
+  background: #fafafa;
+}
+
+.detail-stage {
+  border-bottom: 1px solid #e8e8e8;
+  background: #f7f7f7;
+}
+
+.detail-stage :deep(.fc-sandbox) {
+  border: none;
+  border-radius: 0;
+}
+
+.version-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid #e8e8e8;
+  background: #ffffff;
+  padding: 9px 14px;
+}
+
+.version-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #dadada;
+  border-radius: 3px;
+  background: #ffffff;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  color: #606060;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.version-pill:hover {
+  border-color: #bcbcbc;
+  color: #222222;
+}
+
+.version-pill.active {
+  border-color: #f5b5b5;
+  background: #fff9f9;
+  color: #fa5c5c;
+  font-weight: 700;
+}
+
+.report-stage {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 22px;
+  padding: 24px 28px 28px;
+  background: #ffffff;
+}
+
+.report-toc {
+  align-self: start;
+  position: sticky;
+  top: 68px;
+  border-left: 2px solid #e8e8e8;
+  padding-left: 12px;
+}
+
+.report-toc-title {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #858585;
+}
+
+.report-toc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.report-toc-link {
+  display: block;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #606060;
+  text-decoration: none;
+}
+
+.report-toc-link:hover {
+  color: #fa5c5c;
+}
+
+.report-body {
+  min-width: 0;
+  max-width: 720px;
+}
+
+.detail-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 28px;
+  padding: 24px 28px 32px;
+}
+
+.detail-main-head {
+  padding-bottom: 18px;
+  border-bottom: 1px solid #e8e8e8;
+}
+
+.turn-card {
+  border: 1px solid #e8e8e8;
+  border-radius: 3px;
+  background: #ffffff;
+  padding: 12px 14px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.turn-card-user {
+  background: #fafafa;
+}
+
+.turn-card-active {
+  border-color: #f5b5b5;
+  background: #fff9f9;
+}
+
+.turn-content {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #333333;
+}
+
+.turn-reasoning {
+  margin-top: 8px;
+  border-radius: 3px;
+  background: #f7f8fa;
+  padding: 6px 9px;
+  font-size: 11.5px;
+  color: #606060;
+}
+
+.turn-reasoning summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #606060;
+}
+
+.turn-reasoning[open] summary {
+  margin-bottom: 2px;
+}
+
+.turn-card footer {
+  margin-top: 10px;
+}
+
+.turn-artifact-btn {
+  margin-left: auto;
+  border: 1px solid #dadada;
+  border-radius: 3px;
+  background: #ffffff;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #606060;
+  cursor: pointer;
+}
+
+.turn-artifact-btn:hover {
+  border-color: #bcbcbc;
+  color: #222222;
+}
+
+.turn-artifact-btn.active {
+  border-color: #f5b5b5;
+  background: #fff0f0;
+  color: #fa5c5c;
+}
+
+.meta-table {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.meta-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 7px 0;
+  border-bottom: 1px solid #efefef;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.meta-row:last-child {
+  border-bottom: none;
+}
+
+.meta-row dt {
+  color: #858585;
+}
+
+.meta-row dd {
+  margin: 0;
+  color: #222222;
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .detail-content {
+    grid-template-columns: 1fr;
+    gap: 22px;
+    padding: 20px 16px 26px;
+  }
+}
+
+@media (max-width: 760px) {
+  .report-stage {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    padding: 18px 16px 22px;
+  }
+
+  .report-toc {
+    position: static;
+    border-left: none;
+    border-bottom: 1px solid #e8e8e8;
+    padding-left: 0;
+    padding-bottom: 10px;
+  }
+}
+
+@media (max-width: 560px) {
+  .fc-detail-backdrop {
+    padding: 12px 10px 36px;
+  }
+}
+</style>

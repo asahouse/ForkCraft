@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Allow: /p/
+Disallow: /studio/
+Disallow: /import
+Disallow: /settings
+Disallow: /api/
+
+Sitemap: https://forkcraft.ai/sitemap.xml

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 315 210" width="315" height="210" role="img" aria-label="物理弹球消除小游戏封面">
+  <defs>
+    <linearGradient id="game-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3B1F2B"/>
+      <stop offset="55%" stop-color="#1C1024"/>
+      <stop offset="100%" stop-color="#0D0814"/>
+    </linearGradient>
+    <radialGradient id="ball-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="55%" stop-color="#F472B6"/>
+      <stop offset="100%" stop-color="#BE185D"/>
+    </radialGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="1" fill="#F9A8D4" opacity="0.22"/>
+    </pattern>
+  </defs>
+
+  <rect width="315" height="210" fill="url(#game-bg)"/>
+  <rect width="315" height="210" fill="url(#dots)"/>
+
+  <g>
+    <rect x="34" y="36" width="34" height="12" rx="3" fill="#FA5C5C"/>
+    <rect x="76" y="36" width="34" height="12" rx="3" fill="#F59E0B"/>
+    <rect x="118" y="36" width="34" height="12" rx="3" fill="#34D399"/>
+    <rect x="160" y="36" width="34" height="12" rx="3" fill="#38BDF8"/>
+    <rect x="202" y="36" width="34" height="12" rx="3" fill="#A78BFA"/>
+    <rect x="244" y="36" width="34" height="12" rx="3" fill="#FB7185"/>
+
+    <rect x="55" y="56" width="34" height="12" rx="3" fill="#818CF8" opacity="0.8"/>
+    <rect x="97" y="56" width="34" height="12" rx="3" fill="#FA5C5C" opacity="0.78"/>
+    <rect x="139" y="56" width="34" height="12" rx="3" fill="#38BDF8" opacity="0.78"/>
+    <rect x="181" y="56" width="34" height="12" rx="3" fill="#34D399" opacity="0.78"/>
+    <rect x="223" y="56" width="34" height="12" rx="3" fill="#F59E0B" opacity="0.78"/>
+  </g>
+
+  <circle cx="112" cy="118" r="34" fill="url(#ball-glow)" opacity="0.22"/>
+  <circle cx="112" cy="118" r="14" fill="url(#ball-glow)"/>
+  <circle cx="108" cy="114" r="4" fill="#FFFFFF" opacity="0.65"/>
+
+  <circle cx="206" cy="96" r="8" fill="#38BDF8"/>
+  <circle cx="176" cy="142" r="6" fill="#34D399"/>
+  <circle cx="232" cy="152" r="5" fill="#F59E0B"/>
+
+  <path d="M112 118 L206 96 L176 142 L112 118" fill="none" stroke="#F9A8D4" stroke-opacity="0.28" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+  <rect x="88" y="170" width="140" height="13" rx="6" fill="#F9FAFB"/>
+  <rect x="88" y="170" width="140" height="13" rx="6" fill="none" stroke="#FA5C5C" stroke-opacity="0.45"/>
+
+  <g transform="translate(22 20)">
+    <rect width="58" height="18" rx="3" fill="#0F172A" fill-opacity="0.72"/>
+    <text x="29" y="12.5" text-anchor="middle" font-family="system-ui, sans-serif" font-size="9" font-weight="700" fill="#FDE68A">SCORE 1280</text>
+  </g>
+</svg>

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 315 210" width="315" height="210" role="img" aria-label="数据可视化大屏封面">
+  <defs>
+    <linearGradient id="dash-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#13213C"/>
+      <stop offset="100%" stop-color="#0B1628"/>
+    </linearGradient>
+    <linearGradient id="area-fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bar-hot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FA5C5C"/>
+      <stop offset="100%" stop-color="#B91C1C"/>
+    </linearGradient>
+    <pattern id="grid-lines" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#60A5FA" stroke-opacity="0.1" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="315" height="210" fill="url(#dash-bg)"/>
+  <rect width="315" height="210" fill="url(#grid-lines)"/>
+
+  <rect x="14" y="14" width="86" height="44" rx="4" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.1"/>
+  <rect x="23" y="24" width="30" height="5" rx="2" fill="#94A3B8" fill-opacity="0.7"/>
+  <rect x="23" y="36" width="48" height="10" rx="2" fill="#38BDF8"/>
+
+  <rect x="108" y="14" width="86" height="44" rx="4" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.1"/>
+  <rect x="117" y="24" width="34" height="5" rx="2" fill="#94A3B8" fill-opacity="0.7"/>
+  <rect x="117" y="36" width="40" height="10" rx="2" fill="#34D399"/>
+
+  <rect x="202" y="14" width="99" height="44" rx="4" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.1"/>
+  <rect x="211" y="24" width="28" height="5" rx="2" fill="#94A3B8" fill-opacity="0.7"/>
+  <rect x="211" y="36" width="56" height="10" rx="2" fill="#FA5C5C"/>
+
+  <rect x="14" y="70" width="176" height="126" rx="4" fill="#FFFFFF" fill-opacity="0.055" stroke="#FFFFFF" stroke-opacity="0.1"/>
+  <g opacity="0.9">
+    <path d="M26 164 L52 146 L78 152 L104 126 L130 134 L156 106 L178 112 L178 186 L26 186 Z" fill="url(#area-fill)"/>
+    <path d="M26 164 L52 146 L78 152 L104 126 L130 134 L156 106 L178 112" fill="none" stroke="#38BDF8" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="156" cy="106" r="4" fill="#E0F2FE" stroke="#38BDF8" stroke-width="2"/>
+  </g>
+  <line x1="26" y1="186" x2="178" y2="186" stroke="#94A3B8" stroke-opacity="0.4"/>
+  <rect x="26" y="82" width="52" height="6" rx="2" fill="#CBD5E1" fill-opacity="0.6"/>
+
+  <rect x="202" y="70" width="99" height="126" rx="4" fill="#FFFFFF" fill-opacity="0.055" stroke="#FFFFFF" stroke-opacity="0.1"/>
+  <rect x="212" y="82" width="42" height="6" rx="2" fill="#CBD5E1" fill-opacity="0.6"/>
+  <rect x="214" y="142" width="14" height="42" rx="2" fill="#38BDF8"/>
+  <rect x="234" y="120" width="14" height="64" rx="2" fill="url(#bar-hot)"/>
+  <rect x="254" y="104" width="14" height="80" rx="2" fill="#34D399"/>
+  <rect x="274" y="132" width="14" height="52" rx="2" fill="#818CF8"/>
+
+  <circle cx="118" cy="92" r="14" fill="none" stroke="#38BDF8" stroke-opacity="0.35" stroke-width="5"/>
+  <path d="M118 78 A14 14 0 0 1 131 95" fill="none" stroke="#FA5C5C" stroke-width="5" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 315 210" width="315" height="210" role="img" aria-label="3D 交互太阳系网页封面">
+  <defs>
+    <radialGradient id="space-bg" cx="50%" cy="46%" r="72%">
+      <stop offset="0%" stop-color="#1E3A5F"/>
+      <stop offset="62%" stop-color="#101A2E"/>
+      <stop offset="100%" stop-color="#070B14"/>
+    </radialGradient>
+    <radialGradient id="sun-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FDE68A" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#FBBF24" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="planet-blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="planet-green" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6EE7B7"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <pattern id="stars" width="46" height="42" patternUnits="userSpaceOnUse">
+      <circle cx="6" cy="8" r="1" fill="#FFFFFF" opacity="0.55"/>
+      <circle cx="28" cy="20" r="0.8" fill="#FFFFFF" opacity="0.35"/>
+      <circle cx="40" cy="5" r="1.1" fill="#FFFFFF" opacity="0.45"/>
+      <circle cx="16" cy="34" r="0.7" fill="#FFFFFF" opacity="0.4"/>
+    </pattern>
+  </defs>
+
+  <rect width="315" height="210" fill="url(#space-bg)"/>
+  <rect width="315" height="210" fill="url(#stars)"/>
+
+  <g transform="translate(157 105)">
+    <ellipse rx="130" ry="46" fill="none" stroke="#93C5FD" stroke-opacity="0.28" transform="rotate(-14)"/>
+    <ellipse rx="92" ry="32" fill="none" stroke="#93C5FD" stroke-opacity="0.4" transform="rotate(-14)"/>
+    <ellipse rx="54" ry="19" fill="none" stroke="#BFDBFE" stroke-opacity="0.45" transform="rotate(-14)"/>
+    <circle r="38" fill="url(#sun-glow)"/>
+    <circle r="19" fill="#FBBF24"/>
+    <circle r="13" fill="#FDE68A" opacity="0.65"/>
+
+    <circle cx="68" cy="-4" r="7" fill="url(#planet-blue)"/>
+    <circle cx="-82" cy="22" r="10" fill="url(#planet-green)"/>
+    <g transform="translate(32 28)">
+      <ellipse rx="15" ry="4.5" fill="none" stroke="#FDE68A" stroke-width="2" opacity="0.75" transform="rotate(-16)"/>
+      <circle r="8" fill="#E5C07B"/>
+    </g>
+    <g transform="translate(-24 -24)">
+      <circle r="5" fill="#F472B6"/>
+      <ellipse rx="10" ry="3" fill="none" stroke="#FBCFE8" stroke-opacity="0.55" transform="rotate(18)"/>
+    </g>
+    <circle cx="102" cy="22" r="3.2" fill="#A5B4FC"/>
+    <circle cx="-108" cy="-20" r="2.6" fill="#93C5FD"/>
+  </g>
+
+  <rect x="14" y="14" width="74" height="20" rx="3" fill="#0F172A" fill-opacity="0.72"/>
+  <circle cx="25" cy="24" r="3" fill="#34D399"/>
+  <rect x="33" y="21" width="42" height="6" rx="2" fill="#E2E8F0" fill-opacity="0.75"/>
+</svg>
