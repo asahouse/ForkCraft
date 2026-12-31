@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  go-backend:
+    name: Go Backend & Sandbox
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache-dependency-path: backend/go.sum
+      - name: Go vet
+        run: go vet ./...
+      - name: Go test
+        run: go test -race ./...
+      - name: Go build API & Sandbox
+        run: |
+          go build -o /tmp/forkcraft-api ./cmd/api
+          go build -o /tmp/forkcraft-sandbox ./cmd/sandbox
+
+  nuxt-frontend:
+    name: Nuxt 3 Frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Build Nuxt 3
+        run: npm run build
+
+  docker-compose:
+    name: Docker Compose Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose config
+        run: docker compose -f deploy/docker-compose.yml config --quiet
+
+  ui-prototype:
+    name: UI Prototype Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Check JS syntax and zero external links
+        run: |
+          node -e "
+            const fs = require('fs');
+            const h = fs.readFileSync('docs/ui_ux/prototype.html', 'utf8');
+            const m = h.match(/<script>([\\s\\S]*?)<\\/script>/);
+            if (!m) throw new Error('No <script> block found');
+            new Function(m[1]);
+            const ext = h.match(/(?:src|href)=['\"]https?:\\/\\//g);
+            if (ext && ext.length > 0) throw new Error('Unexpected external links: ' + ext.length);
+            console.log('prototype.html check passed:', h.length, 'chars');
+          "

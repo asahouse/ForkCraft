@@ -1,0 +1,62 @@
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+deploy/.env
+
+# Go build & test artifacts
+backend/bin/
+backend/dist/
+backend/api
+backend/api.exe
+backend/sandbox
+backend/sandbox.exe
+*.exe
+*.out
+*.test
+coverage.out
+
+# Node / Nuxt 3
+node_modules/
+frontend/node_modules/
+frontend/.nuxt/
+frontend/.output/
+frontend/.nitro/
+frontend/.cache/
+frontend/dist/
+extension/node_modules/
+extension/dist/
+*.tsbuildinfo
+
+# Local database & cache data volumes
+pgdata/
+redisdata/
+deploy/data/
+deploy/pgdata/
+deploy/redisdata/
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Temporary & local SSL certs
+tmp/
+*.pem
+*.key
+*.crt

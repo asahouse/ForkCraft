@@ -1,0 +1,32 @@
+name: Bug 报告
+description: 反馈功能缺陷、安全隔离问题或页面异常
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: 问题描述
+      placeholder: 清晰描述发生了什么问题
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      placeholder: "1. 打开 ...\n2. 点击 ...\n3. 出现 ..."
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响模块
+      options:
+        - backend-go
+        - sandbox
+        - frontend-nuxt
+        - extension
+        - deploy
+        - ui-ux
+    validations:
+      required: true

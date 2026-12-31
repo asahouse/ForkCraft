@@ -1,0 +1,1339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="light" />
+<title>ForkCraft 复刻工坊 — 发现、运行并分叉 AI 创作</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23FF6B6B'/%3E%3Cstop offset='100%25' stop-color='%23EE4B4B'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Cpath d='M22 45 V32 C22 25 27 22 33 22 H40' fill='none' stroke='%23FFF' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M22 34 L22 20' fill='none' stroke='%23FFF' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='22' cy='46' r='5' fill='%23FFF'/%3E%3Ccircle cx='22' cy='18' r='5' fill='%23FFF'/%3E%3Ccircle cx='44' cy='22' r='5.5' fill='%23FFE082'/%3E%3Ccircle cx='44' cy='22' r='2.2' fill='%23EE4B4B'/%3E%3C/svg%3E" />
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #F4F4F4;
+    --surface: #FFFFFF;
+    --surface-sub: #F9F9F9;
+    --border: #DADADA;
+    --border-light: #E8E8E8;
+    --ink: #222222;
+    --ink-sub: #606060;
+    --ink-muted: #858585;
+    --brand: #FA5C5C;
+    --brand-hover: #E54848;
+    --green: #16A34A;
+    --green-bg: #ECFDF5;
+    --blue: #2563EB;
+    --warn: #D97706;
+    --warn-bg: #FFFBEB;
+    --danger: #DC2626;
+    --danger-bg: #FEF2F2;
+    --radius: 3px;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
+    --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.10);
+    --sans: "Lato", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; text-decoration: none; }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  /* 顶部导航栏 (itch.io 经典纯白 50px 顶栏) */
+  .header {
+    position: sticky; top: 0; z-index: 50;
+    height: 50px;
+    background: var(--surface);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.10);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 20px; gap: 16px;
+  }
+  .header-left { display: flex; align-items: center; gap: 20px; min-width: 0; }
+  .logo {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-weight: 900; font-size: 18px; letter-spacing: -0.02em;
+    color: var(--ink); cursor: pointer; white-space: nowrap;
+  }
+  .logo-mark {
+    width: 26px; height: 26px; border-radius: 4px;
+    background: var(--brand); color: #FFF;
+    display: grid; place-items: center; font-weight: 900; font-size: 15px;
+  }
+  .nav { display: flex; align-items: center; gap: 4px; }
+  .nav-link {
+    border: none; background: transparent;
+    padding: 14px 10px; font-size: 14px; font-weight: 700;
+    color: var(--ink); cursor: pointer;
+    border-bottom: 3px solid transparent;
+    white-space: nowrap;
+  }
+  .nav-link:hover { color: var(--brand); }
+  .nav-link.active { border-bottom-color: var(--brand); color: var(--brand); }
+
+  .search-wrap {
+    flex: 1; max-width: 380px; position: relative;
+  }
+  .search-input {
+    width: 100%; height: 32px;
+    background: #F4F4F4; border: 1px solid #E0E0E0; border-radius: var(--radius);
+    padding: 0 12px 0 32px; font-size: 13px; outline: none;
+  }
+  .search-input:focus { background: #FFF; border-color: var(--brand); }
+  .search-icon {
+    position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+    color: var(--ink-muted); font-size: 13px; pointer-events: none;
+  }
+
+  .header-right { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+  .credit-chip {
+    font-size: 12px; font-weight: 700; color: var(--ink);
+    background: #F4F4F4; border: 1px solid var(--border);
+    padding: 4px 10px; border-radius: var(--radius); cursor: pointer;
+  }
+  .credit-chip:hover { border-color: var(--brand); }
+
+  /* 按钮系统 */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 7px 14px; border-radius: var(--radius);
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--ink); font-size: 13px; font-weight: 700; cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn:hover { border-color: #B5B5B5; background: #FAFAFA; }
+  .btn-primary {
+    background: var(--brand); border-color: var(--brand); color: #FFF;
+  }
+  .btn-primary:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+  .btn-danger { background: var(--danger); border-color: var(--danger); color: #FFF; }
+  .btn-sm { padding: 4px 10px; font-size: 12px; }
+  .btn-ghost { background: transparent; border-color: transparent; color: var(--ink-sub); }
+  .btn-ghost:hover { background: #EFEFEF; color: var(--ink); border-color: transparent; }
+
+  .tag {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 7px; border-radius: 2px; font-size: 11px; font-weight: 700;
+    background: #EFEFEF; color: var(--ink-sub); white-space: nowrap;
+  }
+  .tag-brand { background: #FFF0F0; color: var(--brand); }
+  .tag-green { background: var(--green-bg); color: var(--green); }
+  .tag-warn { background: var(--warn-bg); color: var(--warn); }
+  .tag-danger { background: var(--danger-bg); color: var(--danger); }
+
+  .page { display: none; }
+  .page.active { display: block; }
+
+  /* ==================== 1. 发现页 (itch.io 经典左筛右网格) ==================== */
+  .browse-layout {
+    display: grid; grid-template-columns: 230px minmax(0, 1fr);
+    min-height: calc(100vh - 50px);
+  }
+  @media (max-width: 900px) {
+    .browse-layout { grid-template-columns: 1fr; }
+    .sidebar { display: none; }
+  }
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border-light);
+    padding: 18px 16px;
+    display: flex; flex-direction: column; gap: 18px;
+  }
+  .side-group h3 {
+    margin: 0 0 8px; font-size: 11.5px; text-transform: uppercase;
+    letter-spacing: 0.04em; color: var(--ink-muted); font-weight: 800;
+  }
+  .side-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .side-item {
+    width: 100%; text-align: left; border: none; background: transparent;
+    padding: 6px 8px; border-radius: var(--radius); cursor: pointer;
+    font-size: 13px; color: var(--ink-sub); display: flex; justify-content: space-between; align-items: center;
+  }
+  .side-item:hover { background: #F4F4F4; color: var(--ink); }
+  .side-item.active { background: #FFF0F0; color: var(--brand); font-weight: 700; }
+
+  .browse-main { padding: 20px 24px 48px; }
+  .browse-header {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+    margin-bottom: 14px; flex-wrap: wrap;
+  }
+  .browse-header h1 { margin: 0; font-size: 22px; font-weight: 900; }
+  .sort-bar {
+    display: flex; align-items: center; gap: 6px;
+    border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 18px;
+    flex-wrap: wrap;
+  }
+  .sort-tab {
+    border: none; background: transparent; padding: 5px 10px; border-radius: var(--radius);
+    font-size: 13px; font-weight: 700; color: var(--ink-sub); cursor: pointer;
+  }
+  .sort-tab:hover { color: var(--ink); background: #EAEAEA; }
+  .sort-tab.active { background: var(--ink); color: #FFF; }
+
+  .game-grid {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px;
+  }
+  @media (max-width: 1260px) { .game-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 820px) { .game-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .game-grid { grid-template-columns: 1fr; } }
+
+  .game-cell {
+    background: var(--surface); border-radius: var(--radius);
+    box-shadow: var(--shadow-sm); overflow: visible; cursor: pointer;
+    display: flex; flex-direction: column;
+    transition: transform .12s ease, box-shadow .12s ease;
+  }
+  .game-cell:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+  .game-thumb {
+    aspect-ratio: 315 / 210; position: relative; overflow: hidden; border-radius: var(--radius) var(--radius) 0 0;
+    background: #EAEAEA;
+  }
+  .run-badge {
+    position: absolute; bottom: 8px; left: 8px;
+    background: rgba(20, 20, 20, 0.78); color: #FFF;
+    font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 2px;
+  }
+  .save-badge {
+    position: absolute; top: 8px; right: 8px;
+    background: var(--brand); color: #FFF;
+    font-size: 11px; font-weight: 800; padding: 2px 6px; border-radius: 2px;
+  }
+  .game-info { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+  .game-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .game-title { margin: 0; font-size: 14.5px; font-weight: 800; color: var(--ink); line-height: 1.3; }
+  .price-pill {
+    background: #858585; color: #FFF; font-size: 11px; font-weight: 700;
+    padding: 1px 6px; border-radius: 2px; white-space: nowrap; flex-shrink: 0;
+  }
+  .game-text {
+    margin: 0; font-size: 12.5px; color: var(--ink-sub);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .game-author {
+    font-size: 12px; color: var(--ink-muted); margin-top: 2px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .game-foot {
+    margin-top: auto; padding-top: 6px;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    font-size: 11.5px; color: var(--ink-muted);
+  }
+  /* 无封面图：排版优先卡片 (Typography-first no-cover card) */
+  .game-cell.no-cover {
+    border-top: 3px solid var(--card-accent, var(--brand));
+  }
+  .text-card-body {
+    padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 9px; flex: 1;
+  }
+  .text-card-top {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  }
+  .text-card-title {
+    margin: 0; font-size: 16px; font-weight: 900; color: var(--ink); line-height: 1.32;
+    letter-spacing: -0.01em;
+  }
+  .excerpt-box {
+    flex: 1;
+    min-height: 118px;
+    background: #F7F8FA;
+    border-left: 3px solid var(--card-accent, var(--brand));
+    border-radius: 0 3px 3px 0;
+    padding: 10px 11px;
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .excerpt-label {
+    font-size: 10.5px; font-weight: 800; letter-spacing: 0.03em;
+    color: var(--ink-muted); text-transform: uppercase;
+  }
+  .excerpt-text {
+    margin: 0; font-size: 12.5px; line-height: 1.55; color: #3A3F47;
+    display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .excerpt-text.is-prompt {
+    font-family: var(--mono); font-size: 11.8px; color: #334155;
+  }
+  /* 统一 3 槽位能力图标栏（有则高亮，无则置灰占位，严格对齐位置） */
+  .cap-strip {
+    display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
+  }
+  .cap-icon {
+    width: 20px; height: 20px; border-radius: 3px;
+    display: inline-grid; place-items: center;
+    font-size: 11px; line-height: 1;
+    border: 1px solid var(--border);
+    background: #FFFFFF; color: var(--ink);
+  }
+  .cap-icon.cap-on-play {
+    border-color: #FECACA; background: #FFF0F0; color: var(--brand);
+  }
+  .cap-icon.cap-on-doc {
+    border-color: #BFDBFE; background: #EFF6FF; color: var(--blue);
+  }
+  .cap-icon.cap-on-cmp {
+    border-color: #BBF7D0; background: var(--green-bg); color: var(--green);
+  }
+  .cap-icon.cap-off {
+    opacity: 0.25; filter: grayscale(1);
+    border-color: #E0E0E0; background: #F5F5F5; color: #888;
+  }
+  /* 花费金钱 + AI 模型图标配对徽章 */
+  .cost-badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 6px 2px 2px; border-radius: 3px;
+    background: #F4F5F7; border: 1px solid #E2E4E9;
+    color: var(--ink); font-size: 11px; font-weight: 700;
+    white-space: nowrap; flex-shrink: 0; line-height: 1;
+  }
+  .model-ico {
+    width: 16px; height: 16px; border-radius: 3px;
+    display: inline-block; object-fit: contain;
+    flex-shrink: 0; vertical-align: middle; background: #FFFFFF;
+  }
+  /* 即时悬浮 Tooltip（鼠标移到模型图标/花费徽章上显示具体模型名称） */
+  .model-tip {
+    position: relative; display: inline-flex; align-items: center;
+  }
+  .model-tip::after {
+    content: attr(data-tip);
+    position: absolute; bottom: calc(100% + 7px); left: 50%;
+    transform: translateX(-50%) translateY(2px);
+    background: #1F2937; color: #FFFFFF;
+    font-family: var(--sans); font-size: 11px; font-weight: 600;
+    padding: 4px 8px; border-radius: 4px;
+    white-space: nowrap; pointer-events: none;
+    opacity: 0; visibility: hidden;
+    transition: opacity .12s ease, transform .12s ease;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+    z-index: 80;
+  }
+  .model-tip::before {
+    content: "";
+    position: absolute; bottom: calc(100% + 2px); left: 50%;
+    transform: translateX(-50%);
+    border: 5px solid transparent; border-top-color: #1F2937;
+    pointer-events: none;
+    opacity: 0; visibility: hidden;
+    transition: opacity .12s ease;
+    z-index: 80;
+  }
+  .model-tip:hover::after,
+  .model-tip:hover::before,
+  .model-tip:focus-visible::after,
+  .model-tip:focus-visible::before {
+    opacity: 1; visibility: visible; transform: translateX(-50%) translateY(0);
+  }
+  .cost-badge { position: relative; cursor: default; }
+  /* 研报详情页视图 */
+  .report-stage {
+    background: #FFFFFF; border-bottom: 1px solid var(--border-light);
+    padding: 24px 28px; display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px;
+  }
+  @media (max-width: 720px) { .report-stage { grid-template-columns: 1fr; } }
+  .report-toc { font-size: 12px; color: var(--ink-sub); border-right: 1px solid var(--border-light); padding-right: 14px; }
+  .report-toc div { padding: 4px 0; cursor: pointer; }
+  .report-toc div:hover { color: var(--brand); }
+  .score-box {
+    background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 3px;
+    padding: 8px 10px; font-size: 11.5px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .score-row { display: flex; align-items: center; gap: 6px; }
+  .score-bar { flex: 1; height: 5px; background: #E2E8F0; border-radius: 99px; overflow: hidden; }
+  .score-fill { height: 100%; background: var(--green); }
+  .auth-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border-light); margin-bottom: 14px; }
+  .auth-tab {
+    border: none; background: transparent; padding: 8px 14px; font-size: 13px; font-weight: 700;
+    color: var(--ink-sub); cursor: pointer; border-bottom: 2px solid transparent;
+  }
+  .auth-tab.active { color: var(--brand); border-bottom-color: var(--brand); }
+
+  /* ==================== 2. 作品详情页 (itch.io 居中作品页风格) ==================== */
+  .detail-backdrop {
+    background: #EAECEF;
+    padding: 24px 16px 56px;
+    min-height: calc(100vh - 50px);
+  }
+  .detail-sheet {
+    max-width: 1020px; margin: 0 auto;
+    background: var(--surface);
+    box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .embed-bar {
+    background: #FAFAFA; border-bottom: 1px solid var(--border-light);
+    padding: 8px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  .embed-stage {
+    background: #1B202B; padding: 14px; display: flex; justify-content: center;
+  }
+  .embed-frame {
+    width: 100%; height: 420px; border-radius: 2px; overflow: hidden;
+    background: radial-gradient(circle at 50% 48%, #1E3A5F 0%, #0D1321 75%);
+    position: relative; transition: width .2s ease;
+  }
+  .embed-frame.mobile { width: 375px; max-width: 100%; }
+
+  .detail-content {
+    display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 28px;
+    padding: 24px 28px 32px;
+  }
+  @media (max-width: 820px) { .detail-content { grid-template-columns: 1fr; } }
+
+  .detail-title { margin: 0 0 6px; font-size: 26px; font-weight: 900; line-height: 1.25; }
+  .detail-lead { margin: 0 0 18px; color: var(--ink-sub); font-size: 14.5px; }
+  .section-h2 {
+    margin: 22px 0 10px; font-size: 15px; font-weight: 800;
+    padding-bottom: 6px; border-bottom: 1px solid var(--border-light);
+  }
+  .turn-list { display: flex; flex-direction: column; gap: 10px; }
+  .turn-card {
+    border: 1px solid var(--border-light); border-radius: var(--radius);
+    background: var(--surface-sub); padding: 12px 14px;
+  }
+  .turn-card.active-turn { border-color: var(--brand); background: #FFF9F9; }
+  .meta-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .meta-table td { padding: 7px 0; border-bottom: 1px solid var(--border-light); vertical-align: top; }
+  .meta-table td:first-child { color: var(--ink-muted); width: 84px; }
+
+  /* ==================== 3. 对比实验室 ==================== */
+  .studio-wrap { max-width: 1440px; margin: 0 auto; padding: 18px 20px 48px; }
+  .studio-grid { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 960px) { .studio-grid { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); box-shadow: var(--shadow-sm); overflow: hidden;
+  }
+  .panel-head {
+    padding: 10px 14px; background: var(--surface-sub);
+    border-bottom: 1px solid var(--border-light);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .prune-row {
+    display: flex; gap: 8px; align-items: flex-start;
+    padding: 8px 10px; border: 1px solid var(--border-light); border-radius: var(--radius);
+    background: var(--surface); font-size: 12px; cursor: pointer;
+  }
+  .prune-row.cut { opacity: 0.45; text-decoration: line-through; background: #F5F5F5; }
+  .compare-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+  @media (max-width: 1100px) { .compare-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 720px) { .compare-cols { grid-template-columns: 1fr; } }
+  .run-col {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    display: flex; flex-direction: column; min-height: 390px; overflow: hidden;
+  }
+  .run-col-head {
+    padding: 10px 12px; background: var(--surface-sub); border-bottom: 1px solid var(--border-light);
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .run-col-body { padding: 12px; flex: 1; display: flex; flex-direction: column; gap: 8px; }
+  .think-note {
+    font-size: 11.5px; color: var(--ink-sub); background: #F6F7F9;
+    border-left: 3px solid var(--border); padding: 6px 8px;
+  }
+  .diff-add { display: block; background: #ECFDF5; color: #166534; padding: 1px 6px; }
+  .diff-del { display: block; background: #FEF2F2; color: #991B1B; padding: 1px 6px; }
+
+  /* ==================== 4. 上传导入 & 5. 账号设置 ==================== */
+  .narrow-wrap { max-width: 1060px; margin: 0 auto; padding: 24px 20px 56px; }
+  .two-col { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 20px; }
+  @media (max-width: 860px) { .two-col { grid-template-columns: 1fr; } }
+  .field-label { display: block; font-size: 12.5px; font-weight: 700; margin-bottom: 5px; }
+  .input, .textarea, .select {
+    width: 100%; background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 8px 10px; outline: none; font-size: 13px;
+  }
+  .input:focus, .textarea:focus, .select:focus { border-color: var(--brand); }
+  .textarea { font-family: var(--mono); font-size: 12.5px; resize: vertical; }
+
+  /* 原生弹窗 */
+  dialog:modal {
+    overscroll-behavior: contain;
+    max-width: 620px; width: calc(100% - 32px);
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--border); border-radius: 4px;
+    padding: 0; box-shadow: 0 18px 48px rgba(0,0,0,0.22);
+  }
+  dialog::backdrop {
+    overflow: hidden; overscroll-behavior: contain;
+    background: rgba(0, 0, 0, 0.45);
+  }
+  .dlg-head {
+    padding: 14px 18px; border-bottom: 1px solid var(--border-light);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .dlg-head h1 { margin: 0; font-size: 16px; font-weight: 800; }
+  .dlg-body { padding: 16px 18px; max-height: 70vh; overflow: auto; }
+  .dlg-foot { padding: 12px 18px; border-top: 1px solid var(--border-light); display: flex; justify-content: flex-end; gap: 8px; }
+
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .between { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .toast {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+    background: #222; color: #FFF; padding: 8px 16px; border-radius: var(--radius);
+    font-size: 13px; font-weight: 700; z-index: 90; opacity: 0; pointer-events: none; transition: opacity .18s;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="header-left">
+    <div class="logo" onclick="go('explore')">
+      <svg class="logo-mark" style="background:none" viewBox="0 0 64 64" width="26" height="26" aria-hidden="true">
+        <defs>
+          <linearGradient id="hdr-fc-bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#FF6B6B" />
+            <stop offset="100%" stop-color="#EE4B4B" />
+          </linearGradient>
+        </defs>
+        <rect width="64" height="64" rx="14" fill="url(#hdr-fc-bg)" />
+        <path d="M22 45 V32 C22 25 27 22 33 22 H40" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M22 34 L22 20" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" />
+        <circle cx="22" cy="46" r="5" fill="#FFFFFF" />
+        <circle cx="22" cy="18" r="5" fill="#FFFFFF" />
+        <circle cx="44" cy="22" r="5.5" fill="#FFE082" />
+        <circle cx="44" cy="22" r="2.2" fill="#EE4B4B" />
+      </svg>
+      <span>ForkCraft <small style="font-weight:700;font-size:12px;color:var(--ink-muted);margin-left:2px">复刻工坊</small></span>
+    </div>
+    <nav class="nav" aria-label="主导航">
+      <button class="nav-link active" data-tab="explore" onclick="go('explore')">发现作品</button>
+      <button class="nav-link" data-tab="detail" onclick="go('detail')">精选案例</button>
+      <button class="nav-link" data-tab="studio" onclick="go('studio')">对比实验室</button>
+      <button class="nav-link" data-tab="import" onclick="go('import')">上传作品</button>
+    </nav>
+  </div>
+
+  <div class="search-wrap">
+    <span class="search-icon">🔍</span>
+    <input class="search-input" id="globalSearch" placeholder="搜索作品、模型、标签..." oninput="onGlobalSearch()" />
+  </div>
+
+  <div class="header-right">
+    <button class="credit-chip mono" id="topCredits" onclick="go('settings')">¥2.00 余额</button>
+    <button class="btn btn-sm" onclick="openAuth()">登录 / 注册</button>
+    <button class="btn btn-sm" onclick="go('settings')">账号与密钥</button>
+    <button class="btn btn-primary btn-sm" onclick="go('import')">发布</button>
+  </div>
+</header>
+
+<!-- ==================== 1. 发现作品 (itch.io 左筛右网格) ==================== -->
+<section class="page active" id="page-explore">
+  <div class="browse-layout">
+    <aside class="sidebar">
+      <div class="side-group">
+        <h3>作品类型</h3>
+        <ul class="side-list" id="catList">
+          <li><button class="side-item active" onclick="setCat('all', this)"><span>全部作品</span><span class="mono">8</span></button></li>
+          <li><button class="side-item" onclick="setCat('html_app', this)"><span>可运行网页 &amp; 小游戏</span><span class="mono">5</span></button></li>
+          <li><button class="side-item" onclick="setCat('doc_report', this)"><span>商业研报 &amp; 图文</span><span class="mono">3</span></button></li>
+        </ul>
+      </div>
+
+      <div class="side-group">
+        <h3>实测模型</h3>
+        <ul class="side-list" id="modelSideList">
+          <li><button class="side-item" onclick="setModelFilter('DeepSeek')"><span class="row" style="gap:6px"><img class="model-ico" src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkRlZXBTZWVrPC90aXRsZT48cGF0aCBkPSJNMjMuNzQ4IDQuNDgyYy0uMjU0LS4xMjQtLjM2NC4xMTMtLjUxMi4yMzQtLjA1MS4wMzktLjA5NC4wOS0uMTM3LjEzNi0uMzcyLjM5Ny0uODA2LjY1Ny0xLjM3My42MjYtLjgyOS0uMDQ2LTEuNTM3LjIxNC0yLjE2My44NDgtLjEzMy0uNzgyLS41NzUtMS4yNDgtMS4yNDctMS41NDgtLjM1Mi0uMTU2LS43MDgtLjMxMS0uOTU1LS42NS0uMTcyLS4yNDEtLjIxOS0uNTEtLjMwNS0uNzc0LS4wNTUtLjE2LS4xMS0uMzIzLS4yOTMtLjM1LS4yLS4wMzEtLjI3OC4xMzYtLjM1Ni4yNzYtLjMxMy41NzItLjQzNCAxLjIwMi0uNDIyIDEuODQuMDI3IDEuNDM2LjYzMyAyLjU4IDEuODM4IDMuMzkzLjEzNy4wOTMuMTcyLjE4Ny4xMjkuMzIzLS4wODIuMjgtLjE4LjU1Mi0uMjY2LjgzMy0uMDU1LjE3OS0uMTM3LjIxNy0uMzI5LjE0YTUuNTI2IDUuNTI2IDAgMDEtMS43MzYtMS4xOGMtLjg1Ny0uODI4LTEuNjMxLTEuNzQyLTIuNTk3LTIuNDU4YTExLjM2NSAxMS4zNjUgMCAwMC0uNjg5LS40NzFjLS45ODUtLjk1Ny4xMy0xLjc0My4zODgtMS44MzYuMjctLjA5OC4wOTMtLjQzMi0uNzc5LS40MjgtLjg3Mi4wMDQtMS42Ny4yOTUtMi42ODcuNjg0YTMuMDU1IDMuMDU1IDAgMDEtLjQ2NS4xMzcgOS41OTcgOS41OTcgMCAwMC0yLjg4My0uMTAyYy0xLjg4NS4yMS0zLjM5IDEuMTAyLTQuNDk3IDIuNjIzQy4wODIgOC42MDYtLjIzMSAxMC42ODQuMTUyIDEyLjg1Yy40MDMgMi4yODQgMS41NjkgNC4xNzUgMy4zNiA1LjY1MyAxLjg1OCAxLjUzMyAzLjk5NyAyLjI4NCA2LjQzOCAyLjE0IDEuNDgyLS4wODUgMy4xMzMtLjI4NCA0Ljk5NC0xLjg2LjQ3LjIzNC45NjIuMzI3IDEuNzguMzk3LjYzLjA1OSAxLjIzNi0uMDMgMS43MDUtLjEyOC43MzUtLjE1Ni42ODQtLjgzNy40MTktLjk2MS0yLjE1NS0xLjAwNC0xLjY4Mi0uNTk1LTIuMTEzLS45MjYgMS4wOTYtMS4yOTYgMi43NDYtMi42NDIgMy4zOTItNy4wMDMuMDUtLjM0Ny4wMDctLjU2NSAwLS44NDUtLjAwNC0uMTcuMDM1LS4yMzcuMjMtLjI1NmE0LjE3MyA0LjE3MyAwIDAwMS41NDUtLjQ3NWMxLjM5Ni0uNzYzIDEuOTYtMi4wMTUgMi4wOTMtMy41MTcuMDItLjIzLS4wMDQtLjQ2Ny0uMjQ3LS41ODh6TTExLjU4MSAxOGMtMi4wODktMS42NDItMy4xMDItMi4xODMtMy41Mi0yLjE2LS4zOTIuMDI0LS4zMjEuNDcxLS4yMzUuNzYzLjA5LjI4OC4yMDcuNDg2LjM3MS43MzkuMTE0LjE2Ny4xOTIuNDE2LS4xMTMuNjAzLS42NzMuNDE2LTEuODQyLS4xNC0xLjg5Ny0uMTY3LTEuMzYxLS44MDItMi41LTEuODYtMy4zMDEtMy4zMDctLjc3NC0xLjM5My0xLjIyNC0yLjg4Ny0xLjI5OC00LjQ4Mi0uMDItLjM4Ni4wOTMtLjUyMi40NzctLjU5MmE0LjY5NiA0LjY5NiAwIDAxMS41MjktLjAzOWMyLjEzMi4zMTIgMy45NDYgMS4yNjUgNS40NjggMi43NzQuODY4Ljg2IDEuNTI1IDEuODg3IDIuMjAyIDIuODkxLjcyIDEuMDY2IDEuNDk0IDIuMDgyIDIuNDggMi45MTQuMzQ4LjI5Mi42MjUuNTE0Ljg5MS42NzctLjgwMi4wOS0yLjE0LjExLTMuMDU0LS42MTR6bTEtNi40NGEuMzA2LjMwNiAwIDAxLjQxNS0uMjg3LjMwMi4zMDIgMCAwMS4yLjI4OC4zMDYuMzA2IDAgMDEtLjMxLjMwNy4zMDMuMzAzIDAgMDEtLjMwNC0uMzA4em0zLjExIDEuNTk2Yy0uMi4wODEtLjM5OS4xNTEtLjU5LjE2YTEuMjQ1IDEuMjQ1IDAgMDEtLjc5OC0uMjU0Yy0uMjc0LS4yMy0uNDctLjM1OC0uNTUyLS43NThhMS43MyAxLjczIDAgMDEuMDE2LS41ODhjLjA3LS4zMjctLjAwOC0uNTM3LS4yMzktLjcyNy0uMTg3LS4xNTYtLjQyNi0uMTk5LS42ODgtLjE5OWEuNTU5LjU1OSAwIDAxLS4yNTQtLjA3OGMtLjExLS4wNTQtLjItLjE5LS4xMTQtLjM1OC4wMjgtLjA1NC4xNi0uMTg2LjE5Mi0uMjEuMzU2LS4yMDIuNzY3LS4xMzYgMS4xNDYuMDE2LjM1Mi4xNDQuNjE4LjQwOCAxLjAwMS43ODIuMzkxLjQ1MS40NjIuNTc2LjY4NS45MTQuMTc2LjI2NS4zMzYuNTM3LjQ0NS44NDguMDY3LjE5NS0uMDE5LjM1NC0uMjUuNDUyeiIgZmlsbD0iIzRENkJGRSI+PC9wYXRoPjwvc3ZnPg==" alt="" />DeepSeek</span></button></li>
+          <li><button class="side-item" onclick="setModelFilter('Qwen')"><span class="row" style="gap:6px"><img class="model-ico" src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPlF3ZW48L3RpdGxlPjxwYXRoIGQ9Ik0xOS43MTMgMi44MjVoLTUuOTA3YzAtLjI1MS0uMDY2LS41MDMtLjE5Ni0uNzI4TDEyLjgxOS43MjhBMS40NiAxLjQ2IDAgMCAwIDExLjU1OSAwaC0xLjU4Yy0uNTIgMC0xIC4yNzUtMS4yNi43MjhsLTIuNDIgNC4xOWExLjQ1IDEuNDUgMCAwIDAgMCAxLjQ1M2wuNzkxIDEuMzdjLjI2LjQ0OC43NC43MjcgMS4yNi43MjdoMTEuMzZjLjUyIDAgMS0uMjc1IDEuMjYtLjcyOGwuNzktMS4zN2ExLjQ1IDEuNDUgMCAwIDAgMC0xLjQ1MWwtLjc5LTEuMzdhMS40NiAxLjQ2IDAgMCAwLTEuMjYtLjcyOHpNLjE5NSA5LjkwNWwyLjk1MSA1LjExNWExLjQ2IDEuNDYgMCAwIDAtLjUzMS41MzFsLS43OTEgMS4zN2ExLjQ1IDEuNDUgMCAwIDAgMCAxLjQ1MmwuNzkgMS4zN2MuMjYuNDQ4Ljc0LjcyNyAxLjI2LjcyN2g0Ljg0Yy41MiAwIDEtLjI3NSAxLjI2LS43MjhsLjc5LTEuMzdhMS40NSAxLjQ1IDAgMCAwIDAtMS40NTFMNS4wODYgNy4wODNhMS40NiAxLjQ2IDAgMCAwLTEuMjYtLjcyOGgtMS41OGMtLjUyIDAtMSAuMjc2LTEuMjYuNzI4bC0uNzkgMS4zN2ExLjQ1IDEuNDUgMCAwIDAgMCAxLjQ1Mm0xNS44ODggMTMuMzY3IDIuOTUxLTUuMTE1Yy4yMTcuMTI1LjQ2OS4xOTYuNzI4LjE5NmgxLjU4MmMuNTIgMCAxLS4yNzUgMS4yNi0uNzI4bC43OS0xLjM3YTEuNDUgMS40NSAwIDAgMCAwLTEuNDUxbC0yLjQyLTQuMTkxYTEuNDYgMS40NiAwIDAgMC0xLjI1OS0uNzI4aC0xLjU4MmMtLjUyIDAtMSAuMjc2LTEuMjU5LjcyOGwtNS42NzggOS44MzhhMS40NSAxLjQ1IDAgMCAwIDAgMS40NTJsLjc5IDEuMzdjLjI2LjQ0OC43NC43MjcgMS4yNi43MjdoMS41ODJjLjUyIDAgMS0uMjc1IDEuMjYtLjcyOHoiIGZpbGw9IiMwODJkZmYiPjwvcGF0aD48L3N2Zz4=" alt="" />通义千问 Qwen</span></button></li>
+          <li><button class="side-item" onclick="setModelFilter('Doubao')"><span class="row" style="gap:6px"><img class="model-ico" src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkRvdWJhbzwvdGl0bGU+PHBhdGggZD0iTTUuMzEgMTUuNzU2Yy4xNzItMy43NSAxLjg4My01Ljk5OSAyLjU0OS02LjczOS0zLjI2IDIuMDU4LTUuNDI1IDUuNjU4LTYuMzU4IDguMzA4djEuMTJDMS41MDEgMjEuNTEzIDQuMjI2IDI0IDcuNTkgMjRhNi41OSA2LjU5IDAgMDAyLjItLjM3NWMuMzUzLS4xMi43LS4yNDggMS4wMzktLjM3OC45MTMtLjg5OSAxLjY1LTEuOTEgMi4yNDMtMi45OTItNC44NzcgMi40MzEtNy45NzQuMDcyLTcuNzYzLTQuNWwuMDAyLjAwMXoiIGZpbGw9IiMxRTM3RkMiPjwvcGF0aD48cGF0aCBkPSJNMjIuNTcgMTAuMjgzYy0xLjIxMi0uOTAxLTQuMTA5LTIuNDA0LTcuMzk3LTIuOC4yOTUgMy43OTIuMDkzIDguNzY2LTIuMSAxMi43NzNhMTIuNzgyIDEyLjc4MiAwIDAxLTIuMjQ0IDIuOTkyYzMuNzY0LTEuNDQ4IDYuNzQ2LTMuNDU3IDguNTk2LTUuMjE5IDIuODItMi42ODMgMy4zNTMtNS4xNzggMy4zNjEtNi42NmEyLjczNyAyLjczNyAwIDAwLS4yMTYtMS4wODR2LS4wMDJ6IiBmaWxsPSIjMzdFMUJFIj48L3BhdGg+PHBhdGggZD0iTTE0LjMwMyAxLjg2N0MxMi45NTUuNyAxMS4yNDggMCA5LjM5IDAgNy41MzIgMCA1Ljg4My42NzcgNC41NDUgMS44MDcgMi43OTEgMy4yOSAxLjYyNyA1LjU1NyAxLjUgOC4xMjV2OS4yMDFjLjkzMi0yLjY1IDMuMDk3LTYuMjUgNi4zNTctOC4zMDcuNS0uMzE4IDEuMDI1LS41OTUgMS41NjktLjgyOSAxLjg4My0uODAxIDMuODc4LS45MzIgNS43NDYtLjcwNi0uMjIyLTIuODMtLjcxOC01LjAwMi0uODctNS42MTdoLjAwMXoiIGZpbGw9IiNBNTY5RkYiPjwvcGF0aD48cGF0aCBkPSJNMTcuMzA1IDQuOTYxYTE5OS40NyAxOTkuNDcgMCAwMS0xLjA4LTEuMDk0Yy0uMjAyLS4yMTMtLjM5OC0uNDE5LS41ODYtLjYyMmwtMS4zMzMtMS4zNzhjLjE1MS42MTUuNjQ4IDIuNzg2Ljg2OSA1LjYxNyAzLjI4OC4zOTUgNi4xODUgMS44OTggNy4zOTYgMi44LTEuMzA2LTEuMjc1LTMuNDc1LTMuNDg3LTUuMjY2LTUuMzIzeiIgZmlsbD0iIzFFMzdGQyI+PC9wYXRoPjwvc3ZnPg==" alt="" />豆包 Doubao</span></button></li>
+          <li><button class="side-item" onclick="setModelFilter('Kimi')"><span class="row" style="gap:6px"><img class="model-ico" src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPktpbWk8L3RpdGxlPjxwYXRoIGQ9Ik0yMS44NDYgMGExLjkyMyAxLjkyMyAwIDExMCAzLjg0NkgyMC4xNWEuMjI2LjIyNiAwIDAxLS4yMjctLjIyNlYxLjkyM0MxOS45MjMuODYxIDIwLjc4NCAwIDIxLjg0NiAweiIgZmlsbD0iIzE3ODNGRiI+PC9wYXRoPjxwYXRoIGQ9Ik0xMS4wNjUgMTEuMTk5bDcuMjU3LTcuMmMuMTM3LS4xMzYuMDYtLjQxLS4xMTYtLjQxSDE0LjNhLjE2NC4xNjQgMCAwMC0uMTE3LjA1MWwtNy44MiA3Ljc1NmMtLjEyMi4xMi0uMzAyLjAxMy0uMzAyLS4xNzlWMy44MmMwLS4xMjctLjA4My0uMjMtLjE4NS0uMjNIMy4xODZjLS4xMDMgMC0uMTg2LjEwMy0uMTg2LjIzVjE5Ljc3YzAgLjEyOC4wODMuMjMuMTg2LjIzaDIuNjljLjEwMyAwIC4xODYtLjEwMi4xODYtLjIzdi0zLjI1YzAtLjA2OS4wMjUtLjEzNS4wNjktLjE3OGwyLjQyNC0yLjQwNmEuMTU4LjE1OCAwIDAxLjIwNS0uMDIzbDYuNDg0IDQuNzcyYTcuNjc3IDcuNjc3IDAgMDAzLjQ1MyAxLjI4M2MuMTA4LjAxMi4yLS4wOTUuMi0uMjN2LTMuMDZjMC0uMTE3LS4wNy0uMjEyLS4xNjQtLjIyN2E1LjAyOCA1LjAyOCAwIDAxLTIuMDI3LS44MDdsLTUuNjEzLTQuMDY0Yy0uMTE3LS4wNzgtLjEzMi0uMjc5LS4wMjgtLjM4MXoiIGZpbGw9ImN1cnJlbnRDb2xvciI+PC9wYXRoPjwvc3ZnPg==" alt="" />Kimi 月之暗面</span></button></li>
+          <li><button class="side-item" onclick="setModelFilter('Zhipu')"><span class="row" style="gap:6px"><img class="model-ico" src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPlpoaXB1PC90aXRsZT48cGF0aCBkPSJNMTEuOTkxIDIzLjUwM2EuMjQuMjQgMCAwMC0uMjQ0LjI0OC4yNC4yNCAwIDAwLjI0NC4yNDkuMjQuMjQgMCAwMC4yNDUtLjI0OS4yNC4yNCAwIDAwLS4yMi0uMjQ3bC0uMDI1LS4wMDF6TTkuNjcxIDUuMzY1YTEuNjk3IDEuNjk3IDAgMDExLjA5OSAyLjEzMmwtLjA3MS4xNzItLjAxNi4wNC0uMDE4LjA1NGMtLjA3LjE2LS4xMDQuMzItLjEwNC40OTgtLjAzNS43MS40NyAxLjI3OSAxLjE4NiAxLjMxNGguMzY2YzEuMzA5LjA1MyAyLjMzOCAxLjE3MyAyLjI4NiAyLjUyMy0uMDUyIDEuMzMyLTEuMTUyIDIuMzgtMi40NzggMi4zMjdoLS4xNzRjLS43MTUuMDE4LTEuMjc0LjY0LTEuMjM5IDEuMzY4IDAgLjEyNC4wMTguMjMuMDUzLjMzNy4yMDkuMzczLjU0LjY1OC45Ni44Ljc1LjIzIDEuNTE3LS4xMjUgMS45LS43ODJsLjAxOC0uMDM1Yy40MDItLjY0IDEuMTctLjk2IDEuOTItLjcxMS44NTQuMjg0IDEuMzc4IDEuMjI2IDEuMDk5IDIuMTY3YTEuNjYxIDEuNjYxIDAgMDEtMi4wNzcgMS4xMDIgMS43MTEgMS43MTEgMCAwMS0uOTA3LS43MTFsLS4wMTctLjAzNWMtLjItLjMyMy0uNDYzLS41OC0uODUxLS43MTFsLS4wNTYtLjAxOGExLjY0NiAxLjY0NiAwIDAwLTEuOTU0Ljc0NiAxLjY2IDEuNjYgMCAwMS0xLjA2NS43NjQgMS42NzcgMS42NzcgMCAwMS0xLjk4OS0xLjI3OWMtLjIwOS0uOTA2LjMzMi0xLjgzIDEuMjU3LTIuMDQzYTEuNTEgMS41MSAwIDAxLjI5Ni0uMDM1aC4wMThjLjY4LS4wNzEgMS4xNTEtLjYyMiAxLjExNi0xLjMzM2ExLjMwNyAxLjMwNyAwIDAwLS4yMjctLjY5MyAyLjUxNSAyLjUxNSAwIDAxLS4zNjYtMS40MDMgMi4zOSAyLjM5IDAgMDEuMzY2LTEuMjA4Yy4xNC0uMTk1LjIxLS40NDQuMjI3LS42OTMuMDE4LS43MS0uNTA2LTEuMjYxLTEuMTg2LTEuMzMybC0uMDctLjAxOGExLjQzIDEuNDMgMCAwMS0uMjk5LS4wN2wtLjA1LS4wMTlhMS43IDEuNyAwIDAxLTEuMDQ3LTIuMTE0IDEuNjggMS42OCAwIDAxMi4wOTQtMS4xMDF6bS01LjU3NSAxMC4xMWMuMjYtLjI2NC42MzktLjM2Ny45OTQtLjI3LjM1NS4wOTYuNjMzLjM3OS43MjguNzQuMDk1LjM2Mi0uMDA3Ljc0OC0uMjY3IDEuMDEzLS40MDIuNDEtMS4wNTMuNDEtMS40NTUgMGExLjA2MiAxLjA2MiAwIDAxMC0xLjQ4MnptMTQuODQ1LS4yOTRjLjM1OS0uMDkuNzM4LjAyNC45OTIuMjk3LjI1NC4yNzQuMzQ0LjY2NS4yMzcgMS4wMjUtLjEwNy4zNi0uMzk2LjYzNC0uNzU2LjcxOC0uNTUxLjEyOC0xLjEtLjIyLTEuMjMtLjc4MWExLjA1IDEuMDUgMCAwMS43NTctMS4yNnptLS4wNjQtNC4zOWMuMzE0LjMyLjQ5Ljc1My40OSAxLjIwNiAwIC40NTItLjE3Ni44ODYtLjQ5IDEuMjA2LS4zMTUuMzItLjc0LjUtMS4xODUuNS0uNDQ0IDAtLjg3LS4xOC0xLjE4NC0uNWExLjcyNyAxLjcyNyAwIDAxMC0yLjQxMiAxLjY1NCAxLjY1NCAwIDAxMi4zNjkgMHptLTExLjI0My4xNjNjLjM2NC40ODQuNDQ3IDEuMTI4LjIxOCAxLjY5MWExLjY2NSAxLjY2NSAwIDAxLTIuMTg4LjkyM2MtLjg1NS0uMzYtMS4yNi0xLjM1OC0uOTA3LTIuMjI4YTEuNjggMS42OCAwIDAxMS4zMy0xLjAzOGMuNTkzLS4wOCAxLjE4My4xNjkgMS41NDcuNjUyem0xMS41NDUtNC4yMjFjLjM2OCAwIC43MDguMi44OTIuNTI0LjE4NC4zMjQuMTg0LjcyNCAwIDEuMDQ4YTEuMDI2IDEuMDI2IDAgMDEtLjg5Mi41MjRjLS41NjggMC0xLjAzLS40Ny0xLjAzLTEuMDQ4IDAtLjU3OS40NjItMS4wNDggMS4wMy0xLjA0OHptLTE0LjM1OCAwYy4zNjggMCAuNzA3LjIuODkxLjUyNC4xODQuMzI0LjE4NC43MjQgMCAxLjA0OGExLjAyNiAxLjAyNiAwIDAxLS44OTEuNTI0Yy0uNTY5IDAtMS4wMy0uNDctMS4wMy0xLjA0OCAwLS41NzkuNDYxLTEuMDQ4IDEuMDMtMS4wNDh6bTEwLjAzMS0xLjQ3NWMuOTI1IDAgMS42NzUuNzY0IDEuNjc1IDEuNzA2cy0uNzUgMS43MDUtMS42NzUgMS43MDUtMS42NzQtLjc2My0xLjY3NC0xLjcwNWMwLS45NDIuNzUtMS43MDYgMS42NzQtMS43MDZ6bS0yLjYyNi0uNjg0Yy4zNjItLjA4Mi42NTMtLjM1Ni43NjEtLjcxOGExLjA2MiAxLjA2MiAwIDAwLS4yMzgtMS4wMjggMS4wMTcgMS4wMTcgMCAwMC0uOTk2LS4yOTRjLS41NDcuMTQtLjg4MS43LS43NTIgMS4yNTcuMTMuNTU4LjY3NS45MDcgMS4yMjUuNzgzem0wIDE2Ljg3NmMuMzU5LS4wODcuNjQ0LS4zNi43NS0uNzJhMS4wNjIgMS4wNjIgMCAwMC0uMjM3LTEuMDE5IDEuMDE4IDEuMDE4IDAgMDAtLjk4NS0uMzAxIDEuMDM3IDEuMDM3IDAgMDAtLjc2Mi43MTdjLS4xMDguMzYxLS4wMTcuNzU0LjIzOSAxLjAyOC4yNDUuMjYzLjYwNi4zNzcuOTUzLjMwNWwuMDQzLS4wMXpNMTcuMTkgMy41YS42MzEuNjMxIDAgMDAuNjI4LS42NGMwLS4zNTUtLjI3OS0uNjQtLjYyOC0uNjRhLjYzMS42MzEgMCAwMC0uNjI4LjY0YzAgLjM1NS4yOC42NC42MjguNjR6bS0xMC4zOCAwYS42MzEuNjMxIDAgMDAuNjI4LS42NGMwLS4zNTUtLjI4LS42NC0uNjI4LS42NGEuNjMxLjYzMSAwIDAwLS42MjguNjRjMCAuMzU1LjI3OS42NC42MjguNjR6bS01LjE4MiA3Ljg1MmEuNjMxLjYzMSAwIDAwLS42MjguNjRjMCAuMzU0LjI4LjYzOS42MjguNjM5YS42My42MyAwIDAwLjYyNy0uNjA2bC4wMDEtLjAzNGEuNjIuNjIgMCAwMC0uNjI4LS42NHptNS4xODIgOS4xM2EuNjMxLjYzMSAwIDAwLS42MjguNjRjMCAuMzU1LjI3OS42NC42MjguNjRhLjYzMS42MzEgMCAwMC42MjgtLjY0YzAtLjM1NS0uMjgtLjY0LS42MjgtLjY0em0xMC4zOC4wMThhLjYzMS42MzEgMCAwMC0uNjI4LjY0YzAgLjM1NS4yOC42NC42MjguNjRhLjYzMS42MzEgMCAwMC42MjgtLjY0YzAtLjM1NS0uMjc5LS42NC0uNjI4LS42NHptNS4xODItOS4xNDhhLjYzMS42MzEgMCAwMC0uNjI4LjY0YzAgLjM1NC4yNzkuNjM5LjYyOC42MzlhLjYzMS42MzEgMCAwMC42MjgtLjY0YzAtLjM1NS0uMjgtLjY0LS42MjgtLjY0em0tLjM4NC00Ljk5MmEuMjQuMjQgMCAwMC4yNDQtLjI0OS4yNC4yNCAwIDAwLS4yNDQtLjI0OS4yNC4yNCAwIDAwLS4yNDQuMjQ5YzAgLjE0Mi4xMjIuMjQ5LjI0NC4yNDl6TTExLjk5MS40OTdhLjI0LjI0IDAgMDAuMjQ1LS4yNDhBLjI0LjI0IDAgMDAxMS45OSAwYS4yNC4yNCAwIDAwLS4yNDQuMjQ5YzAgLjEzMy4xMDguMjM2LjIyMy4yNDdsLjAyMS4wMDF6TTIuMDExIDYuMzZhLjI0LjI0IDAgMDAuMjQ1LS4yNDkuMjQuMjQgMCAwMC0uMjQ0LS4yNDkuMjQuMjQgMCAwMC0uMjQ0LjI0OS4yNC4yNCAwIDAwLjI0NC4yNDl6bTAgMTEuMjYzYS4yNC4yNCAwIDAwLS4yNDMuMjQ4LjI0LjI0IDAgMDAuMjQ0LjI0OS4yNC4yNCAwIDAwLjI0NC0uMjQ5LjI1Mi4yNTIgMCAwMC0uMjQ0LS4yNDh6bTE5Ljk5NS0uMDE4YS4yNC4yNCAwIDAwLS4yNDUuMjQ4LjI0LjI0IDAgMDAuMjQ1LjI1LjI0LjI0IDAgMDAuMjQ0LS4yNS4yNTIuMjUyIDAgMDAtLjI0NC0uMjQ4eiIgZmlsbD0iIzM4NTlGRiIgZmlsbC1ydWxlPSJub256ZXJvIj48L3BhdGg+PC9zdmc+" alt="" />智谱 GLM</span></button></li>
+          <li><button class="side-item" onclick="setModelFilter('Hunyuan')"><span class="row" style="gap:6px"><img class="model-ico" src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkh1bnl1YW48L3RpdGxlPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIGZpbGw9IiMwMDU1RTkiIHI9IjEyIj48L2NpcmNsZT48cGF0aCBkPSJNMTIgMGMuNTE4IDAgMS4wMjguMDMzIDEuNTI4LjA5NkE2LjE4OCA2LjE4OCAwIDAxMTIuMTIgMTIuMjhsLS4xMi4wMDFjLTIuOTkgMC01LjI0MiAyLjE3OS01LjU1NCA1LjExLS4yMjMgMi4wODYuMzUzIDQuNDEyIDIuMjQyIDYuMTQ2QzMuNjcyIDIyLjEgMCAxNy40NzkgMCAxMiAwIDUuMzczIDUuMzczIDAgMTIgMHoiIGZpbGw9IiNBOERGRjUiPjwvcGF0aD48cGF0aCBkPSJNNS4yODYgNWEyLjQzOCAyLjQzOCAwIDAxLjY4MiAzLjM4Yy0zLjk2MiA1Ljk2Ni0zLjIxNSAxMC43NDMgMi42NDggMTUuMTM2QzMuNjM2IDIyLjA1NiAwIDE3LjQ1MiAwIDEyYzAtMS43ODcuMzktMy40ODIgMS4wOS01LjAwNi4yNTMtLjQzNS41MjUtLjg3Mi44MTctMS4zMTFBMi40MzggMi40MzggMCAwMTUuMjg2IDV6IiBmaWxsPSIjMDA1NUU5Ij48L3BhdGg+PHBhdGggZD0iTTEyLjk4LjA0Yy4yNzIuMDIxLjU0My4wNTMuODEuMDkzLjU4My4xMDYgMS4xMTcuMjU0IDEuNTM4LjQ0IDYuNjM4IDIuOTI3IDguMDcgMTAuMDUyIDEuNzQ4IDE1LjY0MmE0LjEyNSA0LjEyNSAwIDAxLTUuODIyLS4zNThjLTEuNTEtMS43MDYtMS4zLTQuMTg0LjM1Ny01LjgyMi44NTgtLjg0OCAzLjEwOC0xLjIyMyA0LjA0NS0yLjQ0MSAxLjI1Ny0xLjYzNCAyLjEyMi02LjAwOS0yLjUyMy03LjUwNkwxMi45OC4wMzl6IiBmaWxsPSIjMDBCQ0ZGIj48L3BhdGg+PHBhdGggZD0iTTEzLjUyOC4wOTZBNi4xODcgNi4xODcgMCAwMTEyIDEyLjI4MWE1Ljc1IDUuNzUgMCAwMC0xLjcxLjI1NWMuMTQ3LS45MDUuNTk1LTEuNzg0IDEuMzIxLTIuNTAxLjg1OC0uODQ4IDMuMTA4LTEuMjIzIDQuMDQ1LTIuNDQxIDEuMjctMS42NTEgMi4xNC02LjEwNC0yLjY3Ni03LjU1NC4xODQuMDE0LjM2Ny4wMzMuNTQ4LjA1NnoiIGZpbGw9IiNFQ0VDRUUiPjwvcGF0aD48L3N2Zz4=" alt="" />腾讯混元</span></button></li>
+          <li><button class="side-item" onclick="setModelFilter('MiniMax')"><span class="row" style="gap:6px"><img class="model-ico" src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPk1pbmltYXg8L3RpdGxlPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0ibG9iZS1pY29ucy1taW5pbWF4LV9SXzBfIiB4MT0iMCUiIHgyPSIxMDAuMTgyJSIgeTE9IjUwLjA1NyUiIHkyPSI1MC4wNTclIj48c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjRTIxNjdFIj48L3N0b3A+PHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjRkU2MDNDIj48L3N0b3A+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHBhdGggZD0iTTE2LjI3OCAyYzEuMTU2IDAgMi4wOTMuOTI3IDIuMDkzIDIuMDd2MTIuNTAxYS43NC43NCAwIDAwLjc0NC43MDkuNzQuNzQgMCAwMC43NDMtLjcwOVY5LjA5OWEyLjA2IDIuMDYgMCAwMTIuMDcxLTIuMDQ5QTIuMDYgMi4wNiAwIDAxMjQgOS4xdjYuNTYxYS42NDkuNjQ5IDAgMDEtLjY1Mi42NDUuNjQ5LjY0OSAwIDAxLS42NTMtLjY0NVY5LjFhLjc2Mi43NjIgMCAwMC0uNzY2LS43NTguNzYyLjc2MiAwIDAwLS43NjYuNzU4djcuNDcyYTIuMDM3IDIuMDM3IDAgMDEtMi4wNDggMi4wMjYgMi4wMzcgMi4wMzcgMCAwMS0yLjA0OC0yLjAyNnYtMTIuNWEuNzg1Ljc4NSAwIDAwLS43ODgtLjc1My43ODUuNzg1IDAgMDAtLjc4OS43NTJsLS4wMDEgMTUuOTA0QTIuMDM3IDIuMDM3IDAgMDExMy40NDEgMjJhMi4wMzcgMi4wMzcgMCAwMS0yLjA0OC0yLjAyNlYxOC4wNGMwLS4zNTYuMjkyLS42NDUuNjUyLS42NDUuMzYgMCAuNjUyLjI4OS42NTIuNjQ1djEuOTM0YzAgLjI2My4xNDIuNTA2LjM3Mi42MzguMjMuMTMxLjUxNC4xMzEuNzQ0IDBhLjczNC43MzQgMCAwMC4zNzItLjYzOFY0LjA3YzAtMS4xNDMuOTM3LTIuMDcgMi4wOTMtMi4wN3ptLTUuNjc0IDBjMS4xNTYgMCAyLjA5My45MjcgMi4wOTMgMi4wN3YxMS41MjNhLjY0OC42NDggMCAwMS0uNjUyLjY0NS42NDguNjQ4IDAgMDEtLjY1Mi0uNjQ1VjQuMDdhLjc4NS43ODUgMCAwMC0uNzg5LS43OC43ODUuNzg1IDAgMDAtLjc4OS43OHYxNC4wMTNhMi4wNiAyLjA2IDAgMDEtMi4wNyAyLjA0OCAyLjA2IDIuMDYgMCAwMS0yLjA3MS0yLjA0OFY5LjFhLjc2Mi43NjIgMCAwMC0uNzY2LS43NTguNzYyLjc2MiAwIDAwLS43NjYuNzU4djMuOGEyLjA2IDIuMDYgMCAwMS0yLjA3MSAyLjA0OUEyLjA2IDIuMDYgMCAwMTAgMTIuOXYtMS4zNzhjMC0uMzU3LjI5Mi0uNjQ2LjY1Mi0uNjQ2LjM2IDAgLjY1My4yOS42NTMuNjQ2VjEyLjljMCAuNDE4LjM0My43NTcuNzY2Ljc1N3MuNzY2LS4zMzkuNzY2LS43NTdWOS4wOTlhMi4wNiAyLjA2IDAgMDEyLjA3LTIuMDQ4IDIuMDYgMi4wNiAwIDAxMi4wNzEgMi4wNDh2OC45ODRjMCAuNDE5LjM0My43NTguNzY3Ljc1OC40MjMgMCAuNzY2LS4zMzkuNzY2LS43NThWNC4wN2MwLTEuMTQzLjkzNy0yLjA3IDIuMDkzLTIuMDd6IiBmaWxsPSJ1cmwoI2xvYmUtaWNvbnMtbWluaW1heC1fUl8wXykiIGZpbGwtcnVsZT0ibm9uemVybyI+PC9wYXRoPjwvc3ZnPg==" alt="" />MiniMax</span></button></li>
+          <li><button class="side-item" onclick="setModelFilter('Wenxin')"><span class="row" style="gap:6px"><img class="model-ico" src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPldlbnhpbjwvdGl0bGU+PHBhdGggZD0iTTExLjMyIDEuMTc2YTEuNCAxLjQgMCAwMTEuMzYgMGw4LjY0IDQuODQzYy40MjEuMjM0LjY4LjY3LjY4IDEuMTQxdjkuNjhjMCAuNDcyLS4yNTkuOTA4LS42OCAxLjE0M2wtOC42NCA0Ljg0YTEuNCAxLjQgMCAwMS0xLjM2IDBsLTguNjQtNC44NEExLjMxIDEuMzEgMCAwMTIgMTYuODRWNy4xNTljMC0uNDcxLjI1OS0uOTA3LjY4LTEuMTQybDguNjQtNC44NHptNy40MiAxMy44MzlWOC4yMjdMMTIuMDAyIDEyIDEyIDE5LjU1MWw2LjA1OS0zLjM5NGExLjMxIDEuMzEgMCAwMC42OC0xLjE0MnpNMTIuNjggNC44MzNhMS4zOTMgMS4zOTMgMCAwMC0xLjM2IDBMNS45NDQgNy44NDZjLS40MjEuMjM1LS42OC42Ny0uNjggMS4xNDJ2Ni4wMjdjMCAuNDcuMjU5LjkwNS42OCAxLjE0MmwyLjc5NSAxLjU2NlYxMS4wOWExLjU0NiAxLjU0NiAwIDAwLjIyMS43OSAxLjUyNyAxLjUyNyAwIDAxLS4yMTYtLjgzNGwuMDA0LS4wOTQuMDItLjE1LjAxOC0uMDg0LjAxNy0uMDYyLjAzOS0uMTE3LjA2Mi0uMTQyLjAzNS0uMDY1LjA4MS0uMTMuMDk0LS4xMjIuMDg0LS4wOTEuMDgtLjA3NS4xMjUtLjEuMDcxLS4wNDguMTM0LS4wNzYgNS44Ny0zLjI5LTIuNzk2LTEuNTY2eiIgZmlsbD0idXJsKCNsb2JlLWljb25zLXdlbnhpbi1fUl8wXykiPjwvcGF0aD48cGF0aCBkPSJNMTIgMTEuMDg4YzAtLjg3NS0uNzMtMS41ODQtMS42MzEtMS41ODRhMS42NiAxLjY2IDAgMDAtLjg1NS4yMzdjLS4wMjcuMDE2LS4wNTUuMDMzLS4wOC4wNWEyLjM2MSAyLjM2MSAwIDAwLS4xMjMuMDkzYy0uMDIyLjAyLS4wNDUuMDM4LS4wNjYuMDU5bC0uMDQ4LjA0NS0uMDYzLjA2N2MtLjAxNC4wMTYtLjAyOC4wMzEtLjA0LjA0OGEyLjMwMyAyLjMwMyAwIDAwLS4wOTQuMTI1bC0uMDQyLjA2OWExLjcgMS43IDAgMDAtLjA3LjEzbC0uMDM2LjA4MWEuNzY0Ljc2NCAwIDAwLS4wMjIuMDZjLS4wMS4wMy0uMDIuMDU4LS4wMjguMDg3bC0uMDE3LjA2MmEuODgzLjg4MyAwIDAwLS4wMy4xNmMtLjAwMi4wMjUtLjAwNy4wNS0uMDA4LjA3NGExLjUyNyAxLjUyNyAwIDAwLjIxMy45MjljLjMwMi41MDguODUuNzkyIDEuNDE0Ljc5Mi4yNzcgMCAuNTU4LS4wNjguODE0LS4yMTJsLjgxNS0uNDU3di0uOTE0TDEyIDExLjA4OHoiIGZpbGw9IiMwMTJGOEQiPjwvcGF0aD48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImxvYmUtaWNvbnMtd2VueGluLV9SXzBfIiB4MT0iOS4xNTUlIiB4Mj0iOTAuNTMxJSIgeTE9Ijc1LjE3NyUiIHkyPSIyNS4wMjglIj48c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjMEE1MUMzIj48L3N0b3A+PHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjMjNBNEZCIj48L3N0b3A+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PC9zdmc+" alt="" />文心一言</span></button></li>
+          <li><button class="side-item" onclick="setModelFilter('all')"><span>不限模型</span></button></li>
+        </ul>
+      </div>
+
+      <div class="side-group">
+        <h3>热门标签</h3>
+        <div class="row" style="gap:6px">
+          <button class="tag" style="border:none;cursor:pointer" onclick="quickSearch('3D')">#3D网页</button>
+          <button class="tag" style="border:none;cursor:pointer" onclick="quickSearch('大屏')">#数据大屏</button>
+          <button class="tag" style="border:none;cursor:pointer" onclick="quickSearch('小游戏')">#小游戏</button>
+          <button class="tag" style="border:none;cursor:pointer" onclick="quickSearch('研报')">#商业研报</button>
+          <button class="tag" style="border:none;cursor:pointer" onclick="quickSearch('看板')">#效率工具</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="browse-main">
+      <div class="browse-header">
+        <h1>发现可运行、可分叉的 AI 作品</h1>
+        <span style="font-size:12.5px;color:var(--ink-muted)" id="resultCount">共 8 个已实测作品</span>
+      </div>
+
+      <div class="sort-bar">
+        <button class="sort-tab active" onclick="setSort('hot', this)">热门</button>
+        <button class="sort-tab" onclick="setSort('forks', this)">最多 Fork</button>
+        <button class="sort-tab" onclick="setSort('new', this)">最新发布</button>
+      </div>
+
+      <div class="game-grid" id="gameGrid"></div>
+    </main>
+  </div>
+</section>
+
+<!-- ==================== 2. 作品详情页 (itch.io 经典居中作品页) ==================== -->
+<section class="page" id="page-detail">
+  <div class="detail-backdrop">
+    <div class="detail-sheet">
+      <div class="embed-bar">
+        <div class="row">
+          <span class="tag tag-brand mono" id="verTag">节点 #4 · DeepSeek-V3</span>
+          <span style="font-size:12px;color:var(--ink-muted)">在浏览器中直接运行</span>
+        </div>
+        <div class="row">
+          <button class="btn btn-sm" onclick="setEmbedSize('desktop')">桌面</button>
+          <button class="btn btn-sm" onclick="setEmbedSize('mobile')">手机</button>
+          <button class="btn btn-sm" onclick="toggleSource()">源码</button>
+          <button class="btn btn-sm" onclick="toast('已重新运行')">重跑</button>
+        </div>
+      </div>
+
+      <div class="embed-stage" id="htmlDetailStage">
+        <div class="embed-frame" id="embedFrame">
+          <svg id="solarSvg" viewBox="0 0 800 420" width="100%" height="100%" aria-label="3D 交互太阳系">
+            <g id="starField"></g>
+            <ellipse cx="400" cy="210" rx="120" ry="44" fill="none" stroke="#60A5FA" stroke-opacity="0.32" />
+            <ellipse cx="400" cy="210" rx="205" ry="74" fill="none" stroke="#60A5FA" stroke-opacity="0.24" />
+            <ellipse cx="400" cy="210" rx="295" ry="106" fill="none" stroke="#60A5FA" stroke-opacity="0.18" />
+            <circle cx="400" cy="210" r="36" fill="#FBBF24" />
+            <circle cx="400" cy="210" r="54" fill="#FBBF24" opacity="0.18" />
+            <circle id="planetA" cx="520" cy="210" r="9" fill="#38BDF8" />
+            <circle id="planetB" cx="220" cy="170" r="14" fill="#34D399" />
+            <g>
+              <ellipse cx="645" cy="260" rx="28" ry="8" fill="none" stroke="#FDE68A" stroke-width="3" opacity="0.7" />
+              <circle cx="645" cy="260" r="15" fill="#E5C07B" />
+            </g>
+          </svg>
+          <pre id="embedCode" class="mono" style="display:none;margin:0;padding:18px;height:100%;overflow:auto;color:#E2E8F0;font-size:12px;background:#111622">&lt;!DOCTYPE html&gt;
+&lt;html lang="zh-CN"&gt;
+&lt;head&gt;&lt;meta charset="UTF-8"&gt;&lt;title&gt;3D 交互太阳系&lt;/title&gt;&lt;/head&gt;
+&lt;body style="margin:0;background:#0D1321"&gt;
+  &lt;canvas id="solar"&gt;&lt;/canvas&gt;
+&lt;/body&gt;
+&lt;/html&gt;</pre>
+        </div>
+      </div>
+
+      <div class="report-stage" id="reportDetailStage" style="display:none">
+        <nav class="report-toc" aria-label="研报目录">
+          <div style="font-weight:800;color:var(--ink);margin-bottom:6px">目录</div>
+          <div>1. 核心结论摘要</div>
+          <div>2. 区域渗透率对比</div>
+          <div>3. 成本敏感性测算</div>
+          <div>4. 风险与落地建议</div>
+        </nav>
+        <article>
+          <h2 style="margin:0 0 8px;font-size:18px;font-weight:900">1. 核心结论摘要</h2>
+          <p style="margin:0 0 14px;color:var(--ink-sub);font-size:13.5px">2026 东南亚新能源乘用车渗透率预计突破 18%。采用本地化 CKD 组装策略的品牌，综合关税与物流成本较整车出口可降低 14%–22%。</p>
+          <table class="meta-table" style="max-width:560px">
+            <tr style="font-weight:700;background:#F9F9F9"><td>市场</td><td>2025 渗透率</td><td>2026E 渗透率</td><td>建议策略</td></tr>
+            <tr><td>泰国</td><td class="mono">14.2%</td><td class="mono">21.5%</td><td>优先本地建厂</td></tr>
+            <tr><td>印尼</td><td class="mono">8.6%</td><td class="mono">15.0%</td><td>联合电池渠道</td></tr>
+            <tr><td>马来西亚</td><td class="mono">9.1%</td><td class="mono">14.8%</td><td>切入入门 SUV</td></tr>
+          </table>
+        </article>
+      </div>
+
+      <div class="detail-content">
+        <div>
+          <h1 class="detail-title">3D 交互太阳系网页（10 轮压缩为 1 轮直出）</h1>
+          <p class="detail-lead">保留全部行星轨道动画、光晕与鼠标交互，将原始 10 轮纠错对话提炼为单轮提示词后，在 DeepSeek-V3 上 1 轮复现仅花 ¥0.015。</p>
+
+          <div class="row" style="margin-bottom:18px">
+            <button class="btn btn-primary" onclick="go('studio')">Fork 并换模型对比</button>
+            <button class="btn" onclick="openCompress()">查看压缩版提示词</button>
+            <button class="btn" onclick="openPoster()">生成分享战报</button>
+          </div>
+
+          <h2 class="section-h2">创作过程与版本记录</h2>
+          <div class="turn-list" id="turnList"></div>
+        </div>
+
+        <aside>
+          <div style="border:1px solid var(--border-light);border-radius:var(--radius);padding:14px;background:var(--surface-sub)">
+            <div style="font-weight:800;margin-bottom:8px">作品信息</div>
+            <table class="meta-table">
+              <tr><td>作者</td><td><strong>@林同学</strong></td></tr>
+              <tr><td>类型</td><td id="detailTypeText">可运行 HTML 网页</td></tr>
+              <tr><td>已测模型</td><td>DeepSeek-V3 / Qwen-Max / Doubao</td></tr>
+              <tr><td>单次花费</td><td><span class="cost-badge mono model-tip" data-tip="DeepSeek-V3" tabindex="0"><img class="model-ico" src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkRlZXBTZWVrPC90aXRsZT48cGF0aCBkPSJNMjMuNzQ4IDQuNDgyYy0uMjU0LS4xMjQtLjM2NC4xMTMtLjUxMi4yMzQtLjA1MS4wMzktLjA5NC4wOS0uMTM3LjEzNi0uMzcyLjM5Ny0uODA2LjY1Ny0xLjM3My42MjYtLjgyOS0uMDQ2LTEuNTM3LjIxNC0yLjE2My44NDgtLjEzMy0uNzgyLS41NzUtMS4yNDgtMS4yNDctMS41NDgtLjM1Mi0uMTU2LS43MDgtLjMxMS0uOTU1LS42NS0uMTcyLS4yNDEtLjIxOS0uNTEtLjMwNS0uNzc0LS4wNTUtLjE2LS4xMS0uMzIzLS4yOTMtLjM1LS4yLS4wMzEtLjI3OC4xMzYtLjM1Ni4yNzYtLjMxMy41NzItLjQzNCAxLjIwMi0uNDIyIDEuODQuMDI3IDEuNDM2LjYzMyAyLjU4IDEuODM4IDMuMzkzLjEzNy4wOTMuMTcyLjE4Ny4xMjkuMzIzLS4wODIuMjgtLjE4LjU1Mi0uMjY2LjgzMy0uMDU1LjE3OS0uMTM3LjIxNy0uMzI5LjE0YTUuNTI2IDUuNTI2IDAgMDEtMS43MzYtMS4xOGMtLjg1Ny0uODI4LTEuNjMxLTEuNzQyLTIuNTk3LTIuNDU4YTExLjM2NSAxMS4zNjUgMCAwMC0uNjg5LS40NzFjLS45ODUtLjk1Ny4xMy0xLjc0My4zODgtMS44MzYuMjctLjA5OC4wOTMtLjQzMi0uNzc5LS40MjgtLjg3Mi4wMDQtMS42Ny4yOTUtMi42ODcuNjg0YTMuMDU1IDMuMDU1IDAgMDEtLjQ2NS4xMzcgOS41OTcgOS41OTcgMCAwMC0yLjg4My0uMTAyYy0xLjg4NS4yMS0zLjM5IDEuMTAyLTQuNDk3IDIuNjIzQy4wODIgOC42MDYtLjIzMSAxMC42ODQuMTUyIDEyLjg1Yy40MDMgMi4yODQgMS41NjkgNC4xNzUgMy4zNiA1LjY1MyAxLjg1OCAxLjUzMyAzLjk5NyAyLjI4NCA2LjQzOCAyLjE0IDEuNDgyLS4wODUgMy4xMzMtLjI4NCA0Ljk5NC0xLjg2LjQ3LjIzNC45NjIuMzI3IDEuNzguMzk3LjYzLjA1OSAxLjIzNi0uMDMgMS43MDUtLjEyOC43MzUtLjE1Ni42ODQtLjgzNy40MTktLjk2MS0yLjE1NS0xLjAwNC0xLjY4Mi0uNTk1LTIuMTEzLS45MjYgMS4wOTYtMS4yOTYgMi43NDYtMi42NDIgMy4zOTItNy4wMDMuMDUtLjM0Ny4wMDctLjU2NSAwLS44NDUtLjAwNC0uMTcuMDM1LS4yMzcuMjMtLjI1NmE0LjE3MyA0LjE3MyAwIDAwMS41NDUtLjQ3NWMxLjM5Ni0uNzYzIDEuOTYtMi4wMTUgMi4wOTMtMy41MTcuMDItLjIzLS4wMDQtLjQ2Ny0uMjQ3LS41ODh6TTExLjU4MSAxOGMtMi4wODktMS42NDItMy4xMDItMi4xODMtMy41Mi0yLjE2LS4zOTIuMDI0LS4zMjEuNDcxLS4yMzUuNzYzLjA5LjI4OC4yMDcuNDg2LjM3MS43MzkuMTE0LjE2Ny4xOTIuNDE2LS4xMTMuNjAzLS42NzMuNDE2LTEuODQyLS4xNC0xLjg5Ny0uMTY3LTEuMzYxLS44MDItMi41LTEuODYtMy4zMDEtMy4zMDctLjc3NC0xLjM5My0xLjIyNC0yLjg4Ny0xLjI5OC00LjQ4Mi0uMDItLjM4Ni4wOTMtLjUyMi40NzctLjU5MmE0LjY5NiA0LjY5NiAwIDAxMS41MjktLjAzOWMyLjEzMi4zMTIgMy45NDYgMS4yNjUgNS40NjggMi43NzQuODY4Ljg2IDEuNTI1IDEuODg3IDIuMjAyIDIuODkxLjcyIDEuMDY2IDEuNDk0IDIuMDgyIDIuNDggMi45MTQuMzQ4LjI5Mi42MjUuNTE0Ljg5MS42NzctLjgwMi4wOS0yLjE0LjExLTMuMDU0LS42MTR6bTEtNi40NGEuMzA2LjMwNiAwIDAxLjQxNS0uMjg3LjMwMi4zMDIgMCAwMS4yLjI4OC4zMDYuMzA2IDAgMDEtLjMxLjMwNy4zMDMuMzAzIDAgMDEtLjMwNC0uMzA4em0zLjExIDEuNTk2Yy0uMi4wODEtLjM5OS4xNTEtLjU5LjE2YTEuMjQ1IDEuMjQ1IDAgMDEtLjc5OC0uMjU0Yy0uMjc0LS4yMy0uNDctLjM1OC0uNTUyLS43NThhMS43MyAxLjczIDAgMDEuMDE2LS41ODhjLjA3LS4zMjctLjAwOC0uNTM3LS4yMzktLjcyNy0uMTg3LS4xNTYtLjQyNi0uMTk5LS42ODgtLjE5OWEuNTU5LjU1OSAwIDAxLS4yNTQtLjA3OGMtLjExLS4wNTQtLjItLjE5LS4xMTQtLjM1OC4wMjgtLjA1NC4xNi0uMTg2LjE5Mi0uMjEuMzU2LS4yMDIuNzY3LS4xMzYgMS4xNDYuMDE2LjM1Mi4xNDQuNjE4LjQwOCAxLjAwMS43ODIuMzkxLjQ1MS40NjIuNTc2LjY4NS45MTQuMTc2LjI2NS4zMzYuNTM3LjQ0NS44NDguMDY3LjE5NS0uMDE5LjM1NC0uMjUuNDUyeiIgZmlsbD0iIzRENkJGRSI+PC9wYXRoPjwvc3ZnPg==" alt="DeepSeek-V3" />¥0.015</span></td></tr>
+              <tr><td>对话轮次</td><td class="mono">4 轮（含 1 轮可压缩）</td></tr>
+              <tr><td>Fork 次数</td><td class="mono">42</td></tr>
+              <tr><td>标签</td><td><span class="tag">#3D网页</span> <span class="tag">#可视化</span></td></tr>
+              <tr>
+                <td>可见性</td>
+                <td>
+                  <select class="select" id="visSelect" style="padding:3px 6px;font-size:12px" onchange="changeVisibility()">
+                    <option value="private">仅自己可见</option>
+                    <option value="unlisted">凭链接访问</option>
+                    <option value="public" selected>公开展示</option>
+                  </select>
+                </td>
+              </tr>
+            </table>
+            <div style="margin-top:12px;font-size:11.5px;color:var(--ink-muted);line-height:1.5">
+              模型备案公示：DeepSeek-V3、Qwen-Max、Doubao-1.5-Pro
+              <div style="margin-top:6px"><button class="btn btn-sm btn-ghost" style="padding:2px 0" onclick="toast('已提交举报反馈')">举报内容</button></div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 3. 对比实验室 ==================== -->
+<section class="page" id="page-studio">
+  <div class="studio-wrap">
+    <div class="between" style="margin-bottom:14px">
+      <div class="row">
+        <h1 style="margin:0;font-size:20px;font-weight:900">3D 交互太阳系网页 · 分支对比</h1>
+        <span class="tag mono">branch: compare-v2</span>
+      </div>
+      <div class="row">
+        <button class="btn btn-sm" onclick="runJudge()">AI 5 维评分</button>
+        <button class="btn btn-sm" onclick="openCompress()">一键压缩为单轮</button>
+        <button class="btn btn-sm" onclick="openPoster()">导出战报</button>
+      </div>
+    </div>
+
+    <div class="studio-grid">
+      <aside class="panel">
+        <div class="panel-head">
+          <strong style="font-size:13px">上游对话轮次</strong>
+          <span class="tag tag-green mono" id="cutStat">省 0% Token</span>
+        </div>
+        <div style="padding:10px;display:flex;flex-direction:column;gap:8px" id="prunerBox"></div>
+      </aside>
+
+      <main>
+        <div class="panel" style="padding:12px 14px">
+          <div class="between" style="margin-bottom:8px">
+            <div class="row">
+              <label class="tag tag-brand" style="cursor:pointer"><input type="checkbox" checked /> DeepSeek-V3</label>
+              <label class="tag" style="cursor:pointer"><input type="checkbox" checked /> Qwen-Max</label>
+              <label class="tag" style="cursor:pointer"><input type="checkbox" checked /> Doubao-1.5-Pro</label>
+            </div>
+            <div class="row">
+              <select class="select" id="payMode" style="width:145px;padding:4px 8px;font-size:12px">
+                <option value="credits">使用余额积分</option>
+                <option value="byok">使用我的 API Key</option>
+              </select>
+              <button class="btn btn-primary btn-sm" id="btnRun" onclick="startCompare()">并发运行</button>
+              <button class="btn btn-danger btn-sm" id="btnStop" style="display:none" onclick="haltCompare(false)">停止</button>
+            </div>
+          </div>
+          <textarea class="textarea" id="promptBox" rows="2">请在单文件 HTML 内用 Canvas 实现深空 3D 太阳系轨道动画，支持鼠标拖拽缩放，移动端 375px 无横向滚动条。</textarea>
+        </div>
+
+        <div class="between" style="margin-top:12px">
+          <div class="row" style="gap:4px">
+            <button class="sort-tab active" onclick="switchMode('preview', this)">效果预览</button>
+            <button class="sort-tab" onclick="switchMode('diff', this)">源码对比</button>
+            <button class="sort-tab" onclick="switchMode('text', this)">文字评述</button>
+          </div>
+          <span class="mono" style="font-size:12px;color:var(--ink-muted)" id="compareHint">已就绪</span>
+        </div>
+
+        <div class="compare-cols" id="compareCols"></div>
+      </main>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 4. 上传作品 ==================== -->
+<section class="page" id="page-import">
+  <div class="narrow-wrap">
+    <div class="between" style="margin-bottom:16px">
+      <h1 style="margin:0;font-size:22px;font-weight:900">上传对话与作品</h1>
+      <div class="row">
+        <button class="btn btn-sm" onclick="fillSampleChat()">载入示例对话</button>
+        <button class="btn btn-primary btn-sm" onclick="maskSensitive()">一键脱敏</button>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div class="panel" style="padding:16px">
+        <div class="between" style="margin-bottom:10px">
+          <label class="field-label" style="margin:0">对话内容（Markdown / JSON）</label>
+          <select class="select" style="width:140px;padding:4px 8px;font-size:12px">
+            <option>DeepSeek</option>
+            <option>豆包</option>
+            <option>Kimi</option>
+            <option>通义千问</option>
+            <option>ChatGPT / Claude</option>
+          </select>
+        </div>
+        <textarea class="textarea" id="uploadBox" rows="13" oninput="checkSensitive()" placeholder="粘贴导出的对话记录，或通过浏览器插件一键导入..."></textarea>
+        <div class="between" style="margin-top:12px">
+          <span style="font-size:12px;color:var(--ink-muted)">新建作品默认为仅自己可见</span>
+          <button class="btn btn-primary" onclick="submitUpload()">创建作品</button>
+        </div>
+      </div>
+
+      <div class="panel" style="padding:16px;display:flex;flex-direction:column;gap:10px">
+        <div class="between">
+          <strong style="font-size:13.5px">隐私安全检查</strong>
+          <span class="tag tag-green" id="piiBadge">未发现敏感信息</span>
+        </div>
+        <div id="piiItems" style="display:flex;flex-direction:column;gap:8px"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 5. 账号与密钥 ==================== -->
+<section class="page" id="page-settings">
+  <div class="narrow-wrap">
+    <h1 style="margin:0 0 16px;font-size:22px;font-weight:900">账号、密钥与余额</h1>
+    <div class="two-col">
+      <div class="panel" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+        <div class="between">
+          <strong style="font-size:15px">我的模型 API Key</strong>
+          <span class="tag tag-green">仅存于本地浏览器</span>
+        </div>
+        <div class="row">
+          <button class="btn btn-sm" onclick="setProvider('https://api.siliconflow.cn/v1')">硅基流动</button>
+          <button class="btn btn-sm" onclick="setProvider('https://dashscope.aliyuncs.com/compatible-mode/v1')">阿里云百炼</button>
+          <button class="btn btn-sm" onclick="setProvider('https://ark.cn-beijing.volces.com/api/v3')">火山方舟</button>
+          <button class="btn btn-sm" onclick="setProvider('https://api.deepseek.com/v1')">DeepSeek</button>
+        </div>
+        <div>
+          <label class="field-label">接口地址 (Base URL)</label>
+          <input class="input mono" id="apiBase" value="https://api.siliconflow.cn/v1" />
+        </div>
+        <div>
+          <label class="field-label">API Key</label>
+          <input class="input mono" id="apiKey" type="password" placeholder="sk-..." />
+        </div>
+        <div class="row">
+          <button class="btn btn-primary" onclick="toast('已保存到本地浏览器')">保存</button>
+          <button class="btn" onclick="document.getElementById('apiKey').value='';toast('已清除')">清除</button>
+        </div>
+      </div>
+
+      <div class="panel" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+        <div class="between">
+          <strong style="font-size:15px">余额与充值卡密</strong>
+          <span class="mono" style="font-size:12px;color:var(--ink-muted)">100 积分 = ¥1.00</span>
+        </div>
+        <div style="padding:12px 14px;background:var(--surface-sub);border:1px solid var(--border-light);border-radius:var(--radius)">
+          <div style="font-size:12px;color:var(--ink-muted)">当前可用余额</div>
+          <div class="mono" style="font-size:22px;font-weight:900;margin-top:2px" id="balanceText">200 积分（¥2.00）</div>
+        </div>
+        <div class="row">
+          <input class="input mono" id="cardCode" style="flex:1" placeholder="输入 16 位充值卡密" />
+          <button class="btn btn-primary" onclick="redeemCard()">兑换</button>
+        </div>
+        <table class="meta-table" id="billTable">
+          <tbody id="billBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 弹窗：压缩为单轮 -->
+<dialog id="dlgCompress" closedby="any" aria-labelledby="dlgCompressH">
+  <div class="dlg-head">
+    <h1 id="dlgCompressH">压缩为单轮提示词</h1>
+    <form method="dialog"><button class="btn btn-sm btn-ghost">关闭</button></form>
+  </div>
+  <div class="dlg-body" style="display:flex;flex-direction:column;gap:12px">
+    <div class="row"><span class="tag tag-green mono">预计节省 68% Token</span><span class="tag">已剔除 4 轮试错对话</span></div>
+    <div>
+      <div class="field-label">提炼后的提示词</div>
+      <div class="mono" style="padding:10px 12px;background:var(--surface-sub);border:1px solid var(--border-light);border-radius:var(--radius);font-size:12.5px">请用单文件 HTML + Canvas 实现深空 3D 太阳系轨道动画，包含行星椭圆轨道与光晕、鼠标拖拽缩放、375px 移动端适配及重置视角按钮。</div>
+    </div>
+  </div>
+  <div class="dlg-foot">
+    <form method="dialog"><button class="btn">取消</button></form>
+    <button class="btn btn-primary" onclick="useCompressed()" autofocus>载入并对比运行</button>
+  </div>
+</dialog>
+
+<!-- 弹窗：分享战报 -->
+<dialog id="dlgPoster" closedby="any" aria-labelledby="dlgPosterH">
+  <div class="dlg-head">
+    <h1 id="dlgPosterH">分享对比战报</h1>
+    <form method="dialog"><button class="btn btn-sm btn-ghost">关闭</button></form>
+  </div>
+  <div class="dlg-body" style="display:flex;justify-content:center">
+    <div style="width:310px;border:1px solid var(--border);border-radius:4px;background:#FFF;padding:18px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--shadow-md)">
+      <div class="between">
+        <strong style="font-size:13px">ForkCraft</strong>
+        <span class="tag tag-green mono">3 模型实测</span>
+      </div>
+      <div style="font-size:17px;font-weight:900;line-height:1.3">3D 交互太阳系网页：实测花费与效果对比</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px">
+        <div style="background:#F4F4F4;padding:10px;border-radius:3px"><div class="row" style="gap:4px;margin-bottom:4px"><span class="model-tip" data-tip="DeepSeek-V3"><img class="model-ico" src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkRlZXBTZWVrPC90aXRsZT48cGF0aCBkPSJNMjMuNzQ4IDQuNDgyYy0uMjU0LS4xMjQtLjM2NC4xMTMtLjUxMi4yMzQtLjA1MS4wMzktLjA5NC4wOS0uMTM3LjEzNi0uMzcyLjM5Ny0uODA2LjY1Ny0xLjM3My42MjYtLjgyOS0uMDQ2LTEuNTM3LjIxNC0yLjE2My44NDgtLjEzMy0uNzgyLS41NzUtMS4yNDgtMS4yNDctMS41NDgtLjM1Mi0uMTU2LS43MDgtLjMxMS0uOTU1LS42NS0uMTcyLS4yNDEtLjIxOS0uNTEtLjMwNS0uNzc0LS4wNTUtLjE2LS4xMS0uMzIzLS4yOTMtLjM1LS4yLS4wMzEtLjI3OC4xMzYtLjM1Ni4yNzYtLjMxMy41NzItLjQzNCAxLjIwMi0uNDIyIDEuODQuMDI3IDEuNDM2LjYzMyAyLjU4IDEuODM4IDMuMzkzLjEzNy4wOTMuMTcyLjE4Ny4xMjkuMzIzLS4wODIuMjgtLjE4LjU1Mi0uMjY2LjgzMy0uMDU1LjE3OS0uMTM3LjIxNy0uMzI5LjE0YTUuNTI2IDUuNTI2IDAgMDEtMS43MzYtMS4xOGMtLjg1Ny0uODI4LTEuNjMxLTEuNzQyLTIuNTk3LTIuNDU4YTExLjM2NSAxMS4zNjUgMCAwMC0uNjg5LS40NzFjLS45ODUtLjk1Ny4xMy0xLjc0My4zODgtMS44MzYuMjctLjA5OC4wOTMtLjQzMi0uNzc5LS40MjgtLjg3Mi4wMDQtMS42Ny4yOTUtMi42ODcuNjg0YTMuMDU1IDMuMDU1IDAgMDEtLjQ2NS4xMzcgOS41OTcgOS41OTcgMCAwMC0yLjg4My0uMTAyYy0xLjg4NS4yMS0zLjM5IDEuMTAyLTQuNDk3IDIuNjIzQy4wODIgOC42MDYtLjIzMSAxMC42ODQuMTUyIDEyLjg1Yy40MDMgMi4yODQgMS41NjkgNC4xNzUgMy4zNiA1LjY1MyAxLjg1OCAxLjUzMyAzLjk5NyAyLjI4NCA2LjQzOCAyLjE0IDEuNDgyLS4wODUgMy4xMzMtLjI4NCA0Ljk5NC0xLjg2LjQ3LjIzNC45NjIuMzI3IDEuNzguMzk3LjYzLjA1OSAxLjIzNi0uMDMgMS43MDUtLjEyOC43MzUtLjE1Ni42ODQtLjgzNy40MTktLjk2MS0yLjE1NS0xLjAwNC0xLjY4Mi0uNTk1LTIuMTEzLS45MjYgMS4wOTYtMS4yOTYgMi43NDYtMi42NDIgMy4zOTItNy4wMDMuMDUtLjM0Ny4wMDctLjU2NSAwLS44NDUtLjAwNC0uMTcuMDM1LS4yMzcuMjMtLjI1NmE0LjE3MyA0LjE3MyAwIDAwMS41NDUtLjQ3NWMxLjM5Ni0uNzYzIDEuOTYtMi4wMTUgMi4wOTMtMy41MTcuMDItLjIzLS4wMDQtLjQ2Ny0uMjQ3LS41ODh6TTExLjU4MSAxOGMtMi4wODktMS42NDItMy4xMDItMi4xODMtMy41Mi0yLjE2LS4zOTIuMDI0LS4zMjEuNDcxLS4yMzUuNzYzLjA5LjI4OC4yMDcuNDg2LjM3MS43MzkuMTE0LjE2Ny4xOTIuNDE2LS4xMTMuNjAzLS42NzMuNDE2LTEuODQyLS4xNC0xLjg5Ny0uMTY3LTEuMzYxLS44MDItMi41LTEuODYtMy4zMDEtMy4zMDctLjc3NC0xLjM5My0xLjIyNC0yLjg4Ny0xLjI5OC00LjQ4Mi0uMDItLjM4Ni4wOTMtLjUyMi40NzctLjU5MmE0LjY5NiA0LjY5NiAwIDAxMS41MjktLjAzOWMyLjEzMi4zMTIgMy45NDYgMS4yNjUgNS40NjggMi43NzQuODY4Ljg2IDEuNTI1IDEuODg3IDIuMjAyIDIuODkxLjcyIDEuMDY2IDEuNDk0IDIuMDgyIDIuNDggMi45MTQuMzQ4LjI5Mi42MjUuNTE0Ljg5MS42NzctLjgwMi4wOS0yLjE0LjExLTMuMDU0LS42MTR6bTEtNi40NGEuMzA2LjMwNiAwIDAxLjQxNS0uMjg3LjMwMi4zMDIgMCAwMS4yLjI4OC4zMDYuMzA2IDAgMDEtLjMxLjMwNy4zMDMuMzAzIDAgMDEtLjMwNC0uMzA4em0zLjExIDEuNTk2Yy0uMi4wODEtLjM5OS4xNTEtLjU5LjE2YTEuMjQ1IDEuMjQ1IDAgMDEtLjc5OC0uMjU0Yy0uMjc0LS4yMy0uNDctLjM1OC0uNTUyLS43NThhMS43MyAxLjczIDAgMDEuMDE2LS41ODhjLjA3LS4zMjctLjAwOC0uNTM3LS4yMzktLjcyNy0uMTg3LS4xNTYtLjQyNi0uMTk5LS42ODgtLjE5OWEuNTU5LjU1OSAwIDAxLS4yNTQtLjA3OGMtLjExLS4wNTQtLjItLjE5LS4xMTQtLjM1OC4wMjgtLjA1NC4xNi0uMTg2LjE5Mi0uMjEuMzU2LS4yMDIuNzY3LS4xMzYgMS4xNDYuMDE2LjM1Mi4xNDQuNjE4LjQwOCAxLjAwMS43ODIuMzkxLjQ1MS40NjIuNTc2LjY4NS45MTQuMTc2LjI2NS4zMzYuNTM3LjQ0NS44NDguMDY3LjE5NS0uMDE5LjM1NC0uMjUuNDUyeiIgZmlsbD0iIzRENkJGRSI+PC9wYXRoPjwvc3ZnPg==" alt="DeepSeek-V3" /></span><span style="color:var(--ink-muted)">DeepSeek-V3</span></div><div class="mono" style="font-size:16px;font-weight:900">¥0.015</div></div>
+        <div style="background:#F4F4F4;padding:10px;border-radius:3px"><div class="row" style="gap:4px;margin-bottom:4px"><span class="model-tip" data-tip="通义千问 Qwen-Max"><img class="model-ico" src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPlF3ZW48L3RpdGxlPjxwYXRoIGQ9Ik0xOS43MTMgMi44MjVoLTUuOTA3YzAtLjI1MS0uMDY2LS41MDMtLjE5Ni0uNzI4TDEyLjgxOS43MjhBMS40NiAxLjQ2IDAgMCAwIDExLjU1OSAwaC0xLjU4Yy0uNTIgMC0xIC4yNzUtMS4yNi43MjhsLTIuNDIgNC4xOWExLjQ1IDEuNDUgMCAwIDAgMCAxLjQ1M2wuNzkxIDEuMzdjLjI2LjQ0OC43NC43MjcgMS4yNi43MjdoMTEuMzZjLjUyIDAgMS0uMjc1IDEuMjYtLjcyOGwuNzktMS4zN2ExLjQ1IDEuNDUgMCAwIDAgMC0xLjQ1MWwtLjc5LTEuMzdhMS40NiAxLjQ2IDAgMCAwLTEuMjYtLjcyOHpNLjE5NSA5LjkwNWwyLjk1MSA1LjExNWExLjQ2IDEuNDYgMCAwIDAtLjUzMS41MzFsLS43OTEgMS4zN2ExLjQ1IDEuNDUgMCAwIDAgMCAxLjQ1MmwuNzkgMS4zN2MuMjYuNDQ4Ljc0LjcyNyAxLjI2LjcyN2g0Ljg0Yy41MiAwIDEtLjI3NSAxLjI2LS43MjhsLjc5LTEuMzdhMS40NSAxLjQ1IDAgMCAwIDAtMS40NTFMNS4wODYgNy4wODNhMS40NiAxLjQ2IDAgMCAwLTEuMjYtLjcyOGgtMS41OGMtLjUyIDAtMSAuMjc2LTEuMjYuNzI4bC0uNzkgMS4zN2ExLjQ1IDEuNDUgMCAwIDAgMCAxLjQ1Mm0xNS44ODggMTMuMzY3IDIuOTUxLTUuMTE1Yy4yMTcuMTI1LjQ2OS4xOTYuNzI4LjE5NmgxLjU4MmMuNTIgMCAxLS4yNzUgMS4yNi0uNzI4bC43OS0xLjM3YTEuNDUgMS40NSAwIDAgMCAwLTEuNDUxbC0yLjQyLTQuMTkxYTEuNDYgMS40NiAwIDAgMC0xLjI1OS0uNzI4aC0xLjU4MmMtLjUyIDAtMSAuMjc2LTEuMjU5LjcyOGwtNS42NzggOS44MzhhMS40NSAxLjQ1IDAgMCAwIDAgMS40NTJsLjc5IDEuMzdjLjI2LjQ0OC43NC43MjcgMS4yNi43MjdoMS41ODJjLjUyIDAgMS0uMjc1IDEuMjYtLjcyOHoiIGZpbGw9IiMwODJkZmYiPjwvcGF0aD48L3N2Zz4=" alt="通义千问 Qwen-Max" /></span><span style="color:var(--ink-muted)">Qwen-Max</span></div><div class="mono" style="font-size:16px;font-weight:900">¥0.048</div></div>
+      </div>
+      <div class="between" style="border-top:1px solid var(--border-light);padding-top:10px;font-size:11.5px;color:var(--ink-muted)">
+        <span>扫码在线运行与 Fork</span>
+        <div style="width:40px;height:40px;border:1px solid var(--border);display:grid;place-items:center;font-family:monospace;font-weight:800;color:var(--ink)">QR</div>
+      </div>
+    </div>
+  </div>
+  <div class="dlg-foot">
+    <form method="dialog"><button class="btn">关闭</button></form>
+    <button class="btn btn-primary" onclick="toast('已下载 1080×1440 战报图片')" autofocus>保存图片</button>
+  </div>
+</dialog>
+
+<!-- 弹窗：邀请码注册 / 登录 -->
+<dialog id="dlgAuth" closedby="any" aria-labelledby="dlgAuthH">
+  <div class="dlg-head">
+    <h1 id="dlgAuthH">登录或使用邀请码注册</h1>
+    <form method="dialog"><button class="btn btn-sm btn-ghost">关闭</button></form>
+  </div>
+  <div class="dlg-body">
+    <div class="auth-tabs">
+      <button class="auth-tab active" id="tabLogin" onclick="switchAuthTab('login')">登录</button>
+      <button class="auth-tab" id="tabRegister" onclick="switchAuthTab('register')">邀请码注册（送 200 积分）</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div>
+        <label class="field-label">邮箱</label>
+        <input class="input" type="email" placeholder="you@example.com" autofocus />
+      </div>
+      <div>
+        <label class="field-label">密码</label>
+        <input class="input" type="password" placeholder="请输入密码" />
+      </div>
+      <div id="inviteField" style="display:none">
+        <label class="field-label">内测邀请码</label>
+        <input class="input mono" placeholder="例如：FORK-BETA-001" />
+      </div>
+    </div>
+  </div>
+  <div class="dlg-foot">
+    <form method="dialog"><button class="btn">取消</button></form>
+    <button class="btn btn-primary" onclick="submitAuth()" id="authSubmitBtn">立即登录</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toastBox"></div>
+
+<script>
+let credits = 200;
+let catFilter = 'all';
+let modelFilter = 'all';
+let sortBy = 'hot';
+let compareMode = 'preview';
+let timer = null;
+
+const MODEL_ICONS = {"deepseek":"data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkRlZXBTZWVrPC90aXRsZT48cGF0aCBkPSJNMjMuNzQ4IDQuNDgyYy0uMjU0LS4xMjQtLjM2NC4xMTMtLjUxMi4yMzQtLjA1MS4wMzktLjA5NC4wOS0uMTM3LjEzNi0uMzcyLjM5Ny0uODA2LjY1Ny0xLjM3My42MjYtLjgyOS0uMDQ2LTEuNTM3LjIxNC0yLjE2My44NDgtLjEzMy0uNzgyLS41NzUtMS4yNDgtMS4yNDctMS41NDgtLjM1Mi0uMTU2LS43MDgtLjMxMS0uOTU1LS42NS0uMTcyLS4yNDEtLjIxOS0uNTEtLjMwNS0uNzc0LS4wNTUtLjE2LS4xMS0uMzIzLS4yOTMtLjM1LS4yLS4wMzEtLjI3OC4xMzYtLjM1Ni4yNzYtLjMxMy41NzItLjQzNCAxLjIwMi0uNDIyIDEuODQuMDI3IDEuNDM2LjYzMyAyLjU4IDEuODM4IDMuMzkzLjEzNy4wOTMuMTcyLjE4Ny4xMjkuMzIzLS4wODIuMjgtLjE4LjU1Mi0uMjY2LjgzMy0uMDU1LjE3OS0uMTM3LjIxNy0uMzI5LjE0YTUuNTI2IDUuNTI2IDAgMDEtMS43MzYtMS4xOGMtLjg1Ny0uODI4LTEuNjMxLTEuNzQyLTIuNTk3LTIuNDU4YTExLjM2NSAxMS4zNjUgMCAwMC0uNjg5LS40NzFjLS45ODUtLjk1Ny4xMy0xLjc0My4zODgtMS44MzYuMjctLjA5OC4wOTMtLjQzMi0uNzc5LS40MjgtLjg3Mi4wMDQtMS42Ny4yOTUtMi42ODcuNjg0YTMuMDU1IDMuMDU1IDAgMDEtLjQ2NS4xMzcgOS41OTcgOS41OTcgMCAwMC0yLjg4My0uMTAyYy0xLjg4NS4yMS0zLjM5IDEuMTAyLTQuNDk3IDIuNjIzQy4wODIgOC42MDYtLjIzMSAxMC42ODQuMTUyIDEyLjg1Yy40MDMgMi4yODQgMS41NjkgNC4xNzUgMy4zNiA1LjY1MyAxLjg1OCAxLjUzMyAzLjk5NyAyLjI4NCA2LjQzOCAyLjE0IDEuNDgyLS4wODUgMy4xMzMtLjI4NCA0Ljk5NC0xLjg2LjQ3LjIzNC45NjIuMzI3IDEuNzguMzk3LjYzLjA1OSAxLjIzNi0uMDMgMS43MDUtLjEyOC43MzUtLjE1Ni42ODQtLjgzNy40MTktLjk2MS0yLjE1NS0xLjAwNC0xLjY4Mi0uNTk1LTIuMTEzLS45MjYgMS4wOTYtMS4yOTYgMi43NDYtMi42NDIgMy4zOTItNy4wMDMuMDUtLjM0Ny4wMDctLjU2NSAwLS44NDUtLjAwNC0uMTcuMDM1LS4yMzcuMjMtLjI1NmE0LjE3MyA0LjE3MyAwIDAwMS41NDUtLjQ3NWMxLjM5Ni0uNzYzIDEuOTYtMi4wMTUgMi4wOTMtMy41MTcuMDItLjIzLS4wMDQtLjQ2Ny0uMjQ3LS41ODh6TTExLjU4MSAxOGMtMi4wODktMS42NDItMy4xMDItMi4xODMtMy41Mi0yLjE2LS4zOTIuMDI0LS4zMjEuNDcxLS4yMzUuNzYzLjA5LjI4OC4yMDcuNDg2LjM3MS43MzkuMTE0LjE2Ny4xOTIuNDE2LS4xMTMuNjAzLS42NzMuNDE2LTEuODQyLS4xNC0xLjg5Ny0uMTY3LTEuMzYxLS44MDItMi41LTEuODYtMy4zMDEtMy4zMDctLjc3NC0xLjM5My0xLjIyNC0yLjg4Ny0xLjI5OC00LjQ4Mi0uMDItLjM4Ni4wOTMtLjUyMi40NzctLjU5MmE0LjY5NiA0LjY5NiAwIDAxMS41MjktLjAzOWMyLjEzMi4zMTIgMy45NDYgMS4yNjUgNS40NjggMi43NzQuODY4Ljg2IDEuNTI1IDEuODg3IDIuMjAyIDIuODkxLjcyIDEuMDY2IDEuNDk0IDIuMDgyIDIuNDggMi45MTQuMzQ4LjI5Mi42MjUuNTE0Ljg5MS42NzctLjgwMi4wOS0yLjE0LjExLTMuMDU0LS42MTR6bTEtNi40NGEuMzA2LjMwNiAwIDAxLjQxNS0uMjg3LjMwMi4zMDIgMCAwMS4yLjI4OC4zMDYuMzA2IDAgMDEtLjMxLjMwNy4zMDMuMzAzIDAgMDEtLjMwNC0uMzA4em0zLjExIDEuNTk2Yy0uMi4wODEtLjM5OS4xNTEtLjU5LjE2YTEuMjQ1IDEuMjQ1IDAgMDEtLjc5OC0uMjU0Yy0uMjc0LS4yMy0uNDctLjM1OC0uNTUyLS43NThhMS43MyAxLjczIDAgMDEuMDE2LS41ODhjLjA3LS4zMjctLjAwOC0uNTM3LS4yMzktLjcyNy0uMTg3LS4xNTYtLjQyNi0uMTk5LS42ODgtLjE5OWEuNTU5LjU1OSAwIDAxLS4yNTQtLjA3OGMtLjExLS4wNTQtLjItLjE5LS4xMTQtLjM1OC4wMjgtLjA1NC4xNi0uMTg2LjE5Mi0uMjEuMzU2LS4yMDIuNzY3LS4xMzYgMS4xNDYuMDE2LjM1Mi4xNDQuNjE4LjQwOCAxLjAwMS43ODIuMzkxLjQ1MS40NjIuNTc2LjY4NS45MTQuMTc2LjI2NS4zMzYuNTM3LjQ0NS44NDguMDY3LjE5NS0uMDE5LjM1NC0uMjUuNDUyeiIgZmlsbD0iIzRENkJGRSI+PC9wYXRoPjwvc3ZnPg==","qwen":"data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPlF3ZW48L3RpdGxlPjxwYXRoIGQ9Ik0xOS43MTMgMi44MjVoLTUuOTA3YzAtLjI1MS0uMDY2LS41MDMtLjE5Ni0uNzI4TDEyLjgxOS43MjhBMS40NiAxLjQ2IDAgMCAwIDExLjU1OSAwaC0xLjU4Yy0uNTIgMC0xIC4yNzUtMS4yNi43MjhsLTIuNDIgNC4xOWExLjQ1IDEuNDUgMCAwIDAgMCAxLjQ1M2wuNzkxIDEuMzdjLjI2LjQ0OC43NC43MjcgMS4yNi43MjdoMTEuMzZjLjUyIDAgMS0uMjc1IDEuMjYtLjcyOGwuNzktMS4zN2ExLjQ1IDEuNDUgMCAwIDAgMC0xLjQ1MWwtLjc5LTEuMzdhMS40NiAxLjQ2IDAgMCAwLTEuMjYtLjcyOHpNLjE5NSA5LjkwNWwyLjk1MSA1LjExNWExLjQ2IDEuNDYgMCAwIDAtLjUzMS41MzFsLS43OTEgMS4zN2ExLjQ1IDEuNDUgMCAwIDAgMCAxLjQ1MmwuNzkgMS4zN2MuMjYuNDQ4Ljc0LjcyNyAxLjI2LjcyN2g0Ljg0Yy41MiAwIDEtLjI3NSAxLjI2LS43MjhsLjc5LTEuMzdhMS40NSAxLjQ1IDAgMCAwIDAtMS40NTFMNS4wODYgNy4wODNhMS40NiAxLjQ2IDAgMCAwLTEuMjYtLjcyOGgtMS41OGMtLjUyIDAtMSAuMjc2LTEuMjYuNzI4bC0uNzkgMS4zN2ExLjQ1IDEuNDUgMCAwIDAgMCAxLjQ1Mm0xNS44ODggMTMuMzY3IDIuOTUxLTUuMTE1Yy4yMTcuMTI1LjQ2OS4xOTYuNzI4LjE5NmgxLjU4MmMuNTIgMCAxLS4yNzUgMS4yNi0uNzI4bC43OS0xLjM3YTEuNDUgMS40NSAwIDAgMCAwLTEuNDUxbC0yLjQyLTQuMTkxYTEuNDYgMS40NiAwIDAgMC0xLjI1OS0uNzI4aC0xLjU4MmMtLjUyIDAtMSAuMjc2LTEuMjU5LjcyOGwtNS42NzggOS44MzhhMS40NSAxLjQ1IDAgMCAwIDAgMS40NTJsLjc5IDEuMzdjLjI2LjQ0OC43NC43MjcgMS4yNi43MjdoMS41ODJjLjUyIDAgMS0uMjc1IDEuMjYtLjcyOHoiIGZpbGw9IiMwODJkZmYiPjwvcGF0aD48L3N2Zz4=","doubao":"data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkRvdWJhbzwvdGl0bGU+PHBhdGggZD0iTTUuMzEgMTUuNzU2Yy4xNzItMy43NSAxLjg4My01Ljk5OSAyLjU0OS02LjczOS0zLjI2IDIuMDU4LTUuNDI1IDUuNjU4LTYuMzU4IDguMzA4djEuMTJDMS41MDEgMjEuNTEzIDQuMjI2IDI0IDcuNTkgMjRhNi41OSA2LjU5IDAgMDAyLjItLjM3NWMuMzUzLS4xMi43LS4yNDggMS4wMzktLjM3OC45MTMtLjg5OSAxLjY1LTEuOTEgMi4yNDMtMi45OTItNC44NzcgMi40MzEtNy45NzQuMDcyLTcuNzYzLTQuNWwuMDAyLjAwMXoiIGZpbGw9IiMxRTM3RkMiPjwvcGF0aD48cGF0aCBkPSJNMjIuNTcgMTAuMjgzYy0xLjIxMi0uOTAxLTQuMTA5LTIuNDA0LTcuMzk3LTIuOC4yOTUgMy43OTIuMDkzIDguNzY2LTIuMSAxMi43NzNhMTIuNzgyIDEyLjc4MiAwIDAxLTIuMjQ0IDIuOTkyYzMuNzY0LTEuNDQ4IDYuNzQ2LTMuNDU3IDguNTk2LTUuMjE5IDIuODItMi42ODMgMy4zNTMtNS4xNzggMy4zNjEtNi42NmEyLjczNyAyLjczNyAwIDAwLS4yMTYtMS4wODR2LS4wMDJ6IiBmaWxsPSIjMzdFMUJFIj48L3BhdGg+PHBhdGggZD0iTTE0LjMwMyAxLjg2N0MxMi45NTUuNyAxMS4yNDggMCA5LjM5IDAgNy41MzIgMCA1Ljg4My42NzcgNC41NDUgMS44MDcgMi43OTEgMy4yOSAxLjYyNyA1LjU1NyAxLjUgOC4xMjV2OS4yMDFjLjkzMi0yLjY1IDMuMDk3LTYuMjUgNi4zNTctOC4zMDcuNS0uMzE4IDEuMDI1LS41OTUgMS41NjktLjgyOSAxLjg4My0uODAxIDMuODc4LS45MzIgNS43NDYtLjcwNi0uMjIyLTIuODMtLjcxOC01LjAwMi0uODctNS42MTdoLjAwMXoiIGZpbGw9IiNBNTY5RkYiPjwvcGF0aD48cGF0aCBkPSJNMTcuMzA1IDQuOTYxYTE5OS40NyAxOTkuNDcgMCAwMS0xLjA4LTEuMDk0Yy0uMjAyLS4yMTMtLjM5OC0uNDE5LS41ODYtLjYyMmwtMS4zMzMtMS4zNzhjLjE1MS42MTUuNjQ4IDIuNzg2Ljg2OSA1LjYxNyAzLjI4OC4zOTUgNi4xODUgMS44OTggNy4zOTYgMi44LTEuMzA2LTEuMjc1LTMuNDc1LTMuNDg3LTUuMjY2LTUuMzIzeiIgZmlsbD0iIzFFMzdGQyI+PC9wYXRoPjwvc3ZnPg==","kimi":"data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPktpbWk8L3RpdGxlPjxwYXRoIGQ9Ik0yMS44NDYgMGExLjkyMyAxLjkyMyAwIDExMCAzLjg0NkgyMC4xNWEuMjI2LjIyNiAwIDAxLS4yMjctLjIyNlYxLjkyM0MxOS45MjMuODYxIDIwLjc4NCAwIDIxLjg0NiAweiIgZmlsbD0iIzE3ODNGRiI+PC9wYXRoPjxwYXRoIGQ9Ik0xMS4wNjUgMTEuMTk5bDcuMjU3LTcuMmMuMTM3LS4xMzYuMDYtLjQxLS4xMTYtLjQxSDE0LjNhLjE2NC4xNjQgMCAwMC0uMTE3LjA1MWwtNy44MiA3Ljc1NmMtLjEyMi4xMi0uMzAyLjAxMy0uMzAyLS4xNzlWMy44MmMwLS4xMjctLjA4My0uMjMtLjE4NS0uMjNIMy4xODZjLS4xMDMgMC0uMTg2LjEwMy0uMTg2LjIzVjE5Ljc3YzAgLjEyOC4wODMuMjMuMTg2LjIzaDIuNjljLjEwMyAwIC4xODYtLjEwMi4xODYtLjIzdi0zLjI1YzAtLjA2OS4wMjUtLjEzNS4wNjktLjE3OGwyLjQyNC0yLjQwNmEuMTU4LjE1OCAwIDAxLjIwNS0uMDIzbDYuNDg0IDQuNzcyYTcuNjc3IDcuNjc3IDAgMDAzLjQ1MyAxLjI4M2MuMTA4LjAxMi4yLS4wOTUuMi0uMjN2LTMuMDZjMC0uMTE3LS4wNy0uMjEyLS4xNjQtLjIyN2E1LjAyOCA1LjAyOCAwIDAxLTIuMDI3LS44MDdsLTUuNjEzLTQuMDY0Yy0uMTE3LS4wNzgtLjEzMi0uMjc5LS4wMjgtLjM4MXoiIGZpbGw9ImN1cnJlbnRDb2xvciI+PC9wYXRoPjwvc3ZnPg==","zhipu":"data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPlpoaXB1PC90aXRsZT48cGF0aCBkPSJNMTEuOTkxIDIzLjUwM2EuMjQuMjQgMCAwMC0uMjQ0LjI0OC4yNC4yNCAwIDAwLjI0NC4yNDkuMjQuMjQgMCAwMC4yNDUtLjI0OS4yNC4yNCAwIDAwLS4yMi0uMjQ3bC0uMDI1LS4wMDF6TTkuNjcxIDUuMzY1YTEuNjk3IDEuNjk3IDAgMDExLjA5OSAyLjEzMmwtLjA3MS4xNzItLjAxNi4wNC0uMDE4LjA1NGMtLjA3LjE2LS4xMDQuMzItLjEwNC40OTgtLjAzNS43MS40NyAxLjI3OSAxLjE4NiAxLjMxNGguMzY2YzEuMzA5LjA1MyAyLjMzOCAxLjE3MyAyLjI4NiAyLjUyMy0uMDUyIDEuMzMyLTEuMTUyIDIuMzgtMi40NzggMi4zMjdoLS4xNzRjLS43MTUuMDE4LTEuMjc0LjY0LTEuMjM5IDEuMzY4IDAgLjEyNC4wMTguMjMuMDUzLjMzNy4yMDkuMzczLjU0LjY1OC45Ni44Ljc1LjIzIDEuNTE3LS4xMjUgMS45LS43ODJsLjAxOC0uMDM1Yy40MDItLjY0IDEuMTctLjk2IDEuOTItLjcxMS44NTQuMjg0IDEuMzc4IDEuMjI2IDEuMDk5IDIuMTY3YTEuNjYxIDEuNjYxIDAgMDEtMi4wNzcgMS4xMDIgMS43MTEgMS43MTEgMCAwMS0uOTA3LS43MTFsLS4wMTctLjAzNWMtLjItLjMyMy0uNDYzLS41OC0uODUxLS43MTFsLS4wNTYtLjAxOGExLjY0NiAxLjY0NiAwIDAwLTEuOTU0Ljc0NiAxLjY2IDEuNjYgMCAwMS0xLjA2NS43NjQgMS42NzcgMS42NzcgMCAwMS0xLjk4OS0xLjI3OWMtLjIwOS0uOTA2LjMzMi0xLjgzIDEuMjU3LTIuMDQzYTEuNTEgMS41MSAwIDAxLjI5Ni0uMDM1aC4wMThjLjY4LS4wNzEgMS4xNTEtLjYyMiAxLjExNi0xLjMzM2ExLjMwNyAxLjMwNyAwIDAwLS4yMjctLjY5MyAyLjUxNSAyLjUxNSAwIDAxLS4zNjYtMS40MDMgMi4zOSAyLjM5IDAgMDEuMzY2LTEuMjA4Yy4xNC0uMTk1LjIxLS40NDQuMjI3LS42OTMuMDE4LS43MS0uNTA2LTEuMjYxLTEuMTg2LTEuMzMybC0uMDctLjAxOGExLjQzIDEuNDMgMCAwMS0uMjk5LS4wN2wtLjA1LS4wMTlhMS43IDEuNyAwIDAxLTEuMDQ3LTIuMTE0IDEuNjggMS42OCAwIDAxMi4wOTQtMS4xMDF6bS01LjU3NSAxMC4xMWMuMjYtLjI2NC42MzktLjM2Ny45OTQtLjI3LjM1NS4wOTYuNjMzLjM3OS43MjguNzQuMDk1LjM2Mi0uMDA3Ljc0OC0uMjY3IDEuMDEzLS40MDIuNDEtMS4wNTMuNDEtMS40NTUgMGExLjA2MiAxLjA2MiAwIDAxMC0xLjQ4MnptMTQuODQ1LS4yOTRjLjM1OS0uMDkuNzM4LjAyNC45OTIuMjk3LjI1NC4yNzQuMzQ0LjY2NS4yMzcgMS4wMjUtLjEwNy4zNi0uMzk2LjYzNC0uNzU2LjcxOC0uNTUxLjEyOC0xLjEtLjIyLTEuMjMtLjc4MWExLjA1IDEuMDUgMCAwMS43NTctMS4yNnptLS4wNjQtNC4zOWMuMzE0LjMyLjQ5Ljc1My40OSAxLjIwNiAwIC40NTItLjE3Ni44ODYtLjQ5IDEuMjA2LS4zMTUuMzItLjc0LjUtMS4xODUuNS0uNDQ0IDAtLjg3LS4xOC0xLjE4NC0uNWExLjcyNyAxLjcyNyAwIDAxMC0yLjQxMiAxLjY1NCAxLjY1NCAwIDAxMi4zNjkgMHptLTExLjI0My4xNjNjLjM2NC40ODQuNDQ3IDEuMTI4LjIxOCAxLjY5MWExLjY2NSAxLjY2NSAwIDAxLTIuMTg4LjkyM2MtLjg1NS0uMzYtMS4yNi0xLjM1OC0uOTA3LTIuMjI4YTEuNjggMS42OCAwIDAxMS4zMy0xLjAzOGMuNTkzLS4wOCAxLjE4My4xNjkgMS41NDcuNjUyem0xMS41NDUtNC4yMjFjLjM2OCAwIC43MDguMi44OTIuNTI0LjE4NC4zMjQuMTg0LjcyNCAwIDEuMDQ4YTEuMDI2IDEuMDI2IDAgMDEtLjg5Mi41MjRjLS41NjggMC0xLjAzLS40Ny0xLjAzLTEuMDQ4IDAtLjU3OS40NjItMS4wNDggMS4wMy0xLjA0OHptLTE0LjM1OCAwYy4zNjggMCAuNzA3LjIuODkxLjUyNC4xODQuMzI0LjE4NC43MjQgMCAxLjA0OGExLjAyNiAxLjAyNiAwIDAxLS44OTEuNTI0Yy0uNTY5IDAtMS4wMy0uNDctMS4wMy0xLjA0OCAwLS41NzkuNDYxLTEuMDQ4IDEuMDMtMS4wNDh6bTEwLjAzMS0xLjQ3NWMuOTI1IDAgMS42NzUuNzY0IDEuNjc1IDEuNzA2cy0uNzUgMS43MDUtMS42NzUgMS43MDUtMS42NzQtLjc2My0xLjY3NC0xLjcwNWMwLS45NDIuNzUtMS43MDYgMS42NzQtMS43MDZ6bS0yLjYyNi0uNjg0Yy4zNjItLjA4Mi42NTMtLjM1Ni43NjEtLjcxOGExLjA2MiAxLjA2MiAwIDAwLS4yMzgtMS4wMjggMS4wMTcgMS4wMTcgMCAwMC0uOTk2LS4yOTRjLS41NDcuMTQtLjg4MS43LS43NTIgMS4yNTcuMTMuNTU4LjY3NS45MDcgMS4yMjUuNzgzem0wIDE2Ljg3NmMuMzU5LS4wODcuNjQ0LS4zNi43NS0uNzJhMS4wNjIgMS4wNjIgMCAwMC0uMjM3LTEuMDE5IDEuMDE4IDEuMDE4IDAgMDAtLjk4NS0uMzAxIDEuMDM3IDEuMDM3IDAgMDAtLjc2Mi43MTdjLS4xMDguMzYxLS4wMTcuNzU0LjIzOSAxLjAyOC4yNDUuMjYzLjYwNi4zNzcuOTUzLjMwNWwuMDQzLS4wMXpNMTcuMTkgMy41YS42MzEuNjMxIDAgMDAuNjI4LS42NGMwLS4zNTUtLjI3OS0uNjQtLjYyOC0uNjRhLjYzMS42MzEgMCAwMC0uNjI4LjY0YzAgLjM1NS4yOC42NC42MjguNjR6bS0xMC4zOCAwYS42MzEuNjMxIDAgMDAuNjI4LS42NGMwLS4zNTUtLjI4LS42NC0uNjI4LS42NGEuNjMxLjYzMSAwIDAwLS42MjguNjRjMCAuMzU1LjI3OS42NC42MjguNjR6bS01LjE4MiA3Ljg1MmEuNjMxLjYzMSAwIDAwLS42MjguNjRjMCAuMzU0LjI4LjYzOS42MjguNjM5YS42My42MyAwIDAwLjYyNy0uNjA2bC4wMDEtLjAzNGEuNjIuNjIgMCAwMC0uNjI4LS42NHptNS4xODIgOS4xM2EuNjMxLjYzMSAwIDAwLS42MjguNjRjMCAuMzU1LjI3OS42NC42MjguNjRhLjYzMS42MzEgMCAwMC42MjgtLjY0YzAtLjM1NS0uMjgtLjY0LS42MjgtLjY0em0xMC4zOC4wMThhLjYzMS42MzEgMCAwMC0uNjI4LjY0YzAgLjM1NS4yOC42NC42MjguNjRhLjYzMS42MzEgMCAwMC42MjgtLjY0YzAtLjM1NS0uMjc5LS42NC0uNjI4LS42NHptNS4xODItOS4xNDhhLjYzMS42MzEgMCAwMC0uNjI4LjY0YzAgLjM1NC4yNzkuNjM5LjYyOC42MzlhLjYzMS42MzEgMCAwMC42MjgtLjY0YzAtLjM1NS0uMjgtLjY0LS42MjgtLjY0em0tLjM4NC00Ljk5MmEuMjQuMjQgMCAwMC4yNDQtLjI0OS4yNC4yNCAwIDAwLS4yNDQtLjI0OS4yNC4yNCAwIDAwLS4yNDQuMjQ5YzAgLjE0Mi4xMjIuMjQ5LjI0NC4yNDl6TTExLjk5MS40OTdhLjI0LjI0IDAgMDAuMjQ1LS4yNDhBLjI0LjI0IDAgMDAxMS45OSAwYS4yNC4yNCAwIDAwLS4yNDQuMjQ5YzAgLjEzMy4xMDguMjM2LjIyMy4yNDdsLjAyMS4wMDF6TTIuMDExIDYuMzZhLjI0LjI0IDAgMDAuMjQ1LS4yNDkuMjQuMjQgMCAwMC0uMjQ0LS4yNDkuMjQuMjQgMCAwMC0uMjQ0LjI0OS4yNC4yNCAwIDAwLjI0NC4yNDl6bTAgMTEuMjYzYS4yNC4yNCAwIDAwLS4yNDMuMjQ4LjI0LjI0IDAgMDAuMjQ0LjI0OS4yNC4yNCAwIDAwLjI0NC0uMjQ5LjI1Mi4yNTIgMCAwMC0uMjQ0LS4yNDh6bTE5Ljk5NS0uMDE4YS4yNC4yNCAwIDAwLS4yNDUuMjQ4LjI0LjI0IDAgMDAuMjQ1LjI1LjI0LjI0IDAgMDAuMjQ0LS4yNS4yNTIuMjUyIDAgMDAtLjI0NC0uMjQ4eiIgZmlsbD0iIzM4NTlGRiIgZmlsbC1ydWxlPSJub256ZXJvIj48L3BhdGg+PC9zdmc+","wenxin":"data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPldlbnhpbjwvdGl0bGU+PHBhdGggZD0iTTExLjMyIDEuMTc2YTEuNCAxLjQgMCAwMTEuMzYgMGw4LjY0IDQuODQzYy40MjEuMjM0LjY4LjY3LjY4IDEuMTQxdjkuNjhjMCAuNDcyLS4yNTkuOTA4LS42OCAxLjE0M2wtOC42NCA0Ljg0YTEuNCAxLjQgMCAwMS0xLjM2IDBsLTguNjQtNC44NEExLjMxIDEuMzEgMCAwMTIgMTYuODRWNy4xNTljMC0uNDcxLjI1OS0uOTA3LjY4LTEuMTQybDguNjQtNC44NHptNy40MiAxMy44MzlWOC4yMjdMMTIuMDAyIDEyIDEyIDE5LjU1MWw2LjA1OS0zLjM5NGExLjMxIDEuMzEgMCAwMC42OC0xLjE0MnpNMTIuNjggNC44MzNhMS4zOTMgMS4zOTMgMCAwMC0xLjM2IDBMNS45NDQgNy44NDZjLS40MjEuMjM1LS42OC42Ny0uNjggMS4xNDJ2Ni4wMjdjMCAuNDcuMjU5LjkwNS42OCAxLjE0MmwyLjc5NSAxLjU2NlYxMS4wOWExLjU0NiAxLjU0NiAwIDAwLjIyMS43OSAxLjUyNyAxLjUyNyAwIDAxLS4yMTYtLjgzNGwuMDA0LS4wOTQuMDItLjE1LjAxOC0uMDg0LjAxNy0uMDYyLjAzOS0uMTE3LjA2Mi0uMTQyLjAzNS0uMDY1LjA4MS0uMTMuMDk0LS4xMjIuMDg0LS4wOTEuMDgtLjA3NS4xMjUtLjEuMDcxLS4wNDguMTM0LS4wNzYgNS44Ny0zLjI5LTIuNzk2LTEuNTY2eiIgZmlsbD0idXJsKCNsb2JlLWljb25zLXdlbnhpbi1fUl8wXykiPjwvcGF0aD48cGF0aCBkPSJNMTIgMTEuMDg4YzAtLjg3NS0uNzMtMS41ODQtMS42MzEtMS41ODRhMS42NiAxLjY2IDAgMDAtLjg1NS4yMzdjLS4wMjcuMDE2LS4wNTUuMDMzLS4wOC4wNWEyLjM2MSAyLjM2MSAwIDAwLS4xMjMuMDkzYy0uMDIyLjAyLS4wNDUuMDM4LS4wNjYuMDU5bC0uMDQ4LjA0NS0uMDYzLjA2N2MtLjAxNC4wMTYtLjAyOC4wMzEtLjA0LjA0OGEyLjMwMyAyLjMwMyAwIDAwLS4wOTQuMTI1bC0uMDQyLjA2OWExLjcgMS43IDAgMDAtLjA3LjEzbC0uMDM2LjA4MWEuNzY0Ljc2NCAwIDAwLS4wMjIuMDZjLS4wMS4wMy0uMDIuMDU4LS4wMjguMDg3bC0uMDE3LjA2MmEuODgzLjg4MyAwIDAwLS4wMy4xNmMtLjAwMi4wMjUtLjAwNy4wNS0uMDA4LjA3NGExLjUyNyAxLjUyNyAwIDAwLjIxMy45MjljLjMwMi41MDguODUuNzkyIDEuNDE0Ljc5Mi4yNzcgMCAuNTU4LS4wNjguODE0LS4yMTJsLjgxNS0uNDU3di0uOTE0TDEyIDExLjA4OHoiIGZpbGw9IiMwMTJGOEQiPjwvcGF0aD48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImxvYmUtaWNvbnMtd2VueGluLV9SXzBfIiB4MT0iOS4xNTUlIiB4Mj0iOTAuNTMxJSIgeTE9Ijc1LjE3NyUiIHkyPSIyNS4wMjglIj48c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjMEE1MUMzIj48L3N0b3A+PHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjMjNBNEZCIj48L3N0b3A+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PC9zdmc+","hunyuan":"data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkh1bnl1YW48L3RpdGxlPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIGZpbGw9IiMwMDU1RTkiIHI9IjEyIj48L2NpcmNsZT48cGF0aCBkPSJNMTIgMGMuNTE4IDAgMS4wMjguMDMzIDEuNTI4LjA5NkE2LjE4OCA2LjE4OCAwIDAxMTIuMTIgMTIuMjhsLS4xMi4wMDFjLTIuOTkgMC01LjI0MiAyLjE3OS01LjU1NCA1LjExLS4yMjMgMi4wODYuMzUzIDQuNDEyIDIuMjQyIDYuMTQ2QzMuNjcyIDIyLjEgMCAxNy40NzkgMCAxMiAwIDUuMzczIDUuMzczIDAgMTIgMHoiIGZpbGw9IiNBOERGRjUiPjwvcGF0aD48cGF0aCBkPSJNNS4yODYgNWEyLjQzOCAyLjQzOCAwIDAxLjY4MiAzLjM4Yy0zLjk2MiA1Ljk2Ni0zLjIxNSAxMC43NDMgMi42NDggMTUuMTM2QzMuNjM2IDIyLjA1NiAwIDE3LjQ1MiAwIDEyYzAtMS43ODcuMzktMy40ODIgMS4wOS01LjAwNi4yNTMtLjQzNS41MjUtLjg3Mi44MTctMS4zMTFBMi40MzggMi40MzggMCAwMTUuMjg2IDV6IiBmaWxsPSIjMDA1NUU5Ij48L3BhdGg+PHBhdGggZD0iTTEyLjk4LjA0Yy4yNzIuMDIxLjU0My4wNTMuODEuMDkzLjU4My4xMDYgMS4xMTcuMjU0IDEuNTM4LjQ0IDYuNjM4IDIuOTI3IDguMDcgMTAuMDUyIDEuNzQ4IDE1LjY0MmE0LjEyNSA0LjEyNSAwIDAxLTUuODIyLS4zNThjLTEuNTEtMS43MDYtMS4zLTQuMTg0LjM1Ny01LjgyMi44NTgtLjg0OCAzLjEwOC0xLjIyMyA0LjA0NS0yLjQ0MSAxLjI1Ny0xLjYzNCAyLjEyMi02LjAwOS0yLjUyMy03LjUwNkwxMi45OC4wMzl6IiBmaWxsPSIjMDBCQ0ZGIj48L3BhdGg+PHBhdGggZD0iTTEzLjUyOC4wOTZBNi4xODcgNi4xODcgMCAwMTEyIDEyLjI4MWE1Ljc1IDUuNzUgMCAwMC0xLjcxLjI1NWMuMTQ3LS45MDUuNTk1LTEuNzg0IDEuMzIxLTIuNTAxLjg1OC0uODQ4IDMuMTA4LTEuMjIzIDQuMDQ1LTIuNDQxIDEuMjctMS42NTEgMi4xNC02LjEwNC0yLjY3Ni03LjU1NC4xODQuMDE0LjM2Ny4wMzMuNTQ4LjA1NnoiIGZpbGw9IiNFQ0VDRUUiPjwvcGF0aD48L3N2Zz4=","minimax":"data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPk1pbmltYXg8L3RpdGxlPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0ibG9iZS1pY29ucy1taW5pbWF4LV9SXzBfIiB4MT0iMCUiIHgyPSIxMDAuMTgyJSIgeTE9IjUwLjA1NyUiIHkyPSI1MC4wNTclIj48c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjRTIxNjdFIj48L3N0b3A+PHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjRkU2MDNDIj48L3N0b3A+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHBhdGggZD0iTTE2LjI3OCAyYzEuMTU2IDAgMi4wOTMuOTI3IDIuMDkzIDIuMDd2MTIuNTAxYS43NC43NCAwIDAwLjc0NC43MDkuNzQuNzQgMCAwMC43NDMtLjcwOVY5LjA5OWEyLjA2IDIuMDYgMCAwMTIuMDcxLTIuMDQ5QTIuMDYgMi4wNiAwIDAxMjQgOS4xdjYuNTYxYS42NDkuNjQ5IDAgMDEtLjY1Mi42NDUuNjQ5LjY0OSAwIDAxLS42NTMtLjY0NVY5LjFhLjc2Mi43NjIgMCAwMC0uNzY2LS43NTguNzYyLjc2MiAwIDAwLS43NjYuNzU4djcuNDcyYTIuMDM3IDIuMDM3IDAgMDEtMi4wNDggMi4wMjYgMi4wMzcgMi4wMzcgMCAwMS0yLjA0OC0yLjAyNnYtMTIuNWEuNzg1Ljc4NSAwIDAwLS43ODgtLjc1My43ODUuNzg1IDAgMDAtLjc4OS43NTJsLS4wMDEgMTUuOTA0QTIuMDM3IDIuMDM3IDAgMDExMy40NDEgMjJhMi4wMzcgMi4wMzcgMCAwMS0yLjA0OC0yLjAyNlYxOC4wNGMwLS4zNTYuMjkyLS42NDUuNjUyLS42NDUuMzYgMCAuNjUyLjI4OS42NTIuNjQ1djEuOTM0YzAgLjI2My4xNDIuNTA2LjM3Mi42MzguMjMuMTMxLjUxNC4xMzEuNzQ0IDBhLjczNC43MzQgMCAwMC4zNzItLjYzOFY0LjA3YzAtMS4xNDMuOTM3LTIuMDcgMi4wOTMtMi4wN3ptLTUuNjc0IDBjMS4xNTYgMCAyLjA5My45MjcgMi4wOTMgMi4wN3YxMS41MjNhLjY0OC42NDggMCAwMS0uNjUyLjY0NS42NDguNjQ4IDAgMDEtLjY1Mi0uNjQ1VjQuMDdhLjc4NS43ODUgMCAwMC0uNzg5LS43OC43ODUuNzg1IDAgMDAtLjc4OS43OHYxNC4wMTNhMi4wNiAyLjA2IDAgMDEtMi4wNyAyLjA0OCAyLjA2IDIuMDYgMCAwMS0yLjA3MS0yLjA0OFY5LjFhLjc2Mi43NjIgMCAwMC0uNzY2LS43NTguNzYyLjc2MiAwIDAwLS43NjYuNzU4djMuOGEyLjA2IDIuMDYgMCAwMS0yLjA3MSAyLjA0OUEyLjA2IDIuMDYgMCAwMTAgMTIuOXYtMS4zNzhjMC0uMzU3LjI5Mi0uNjQ2LjY1Mi0uNjQ2LjM2IDAgLjY1My4yOS42NTMuNjQ2VjEyLjljMCAuNDE4LjM0My43NTcuNzY2Ljc1N3MuNzY2LS4zMzkuNzY2LS43NTdWOS4wOTlhMi4wNiAyLjA2IDAgMDEyLjA3LTIuMDQ4IDIuMDYgMi4wNiAwIDAxMi4wNzEgMi4wNDh2OC45ODRjMCAuNDE5LjM0My43NTguNzY3Ljc1OC40MjMgMCAuNzY2LS4zMzkuNzY2LS43NThWNC4wN2MwLTEuMTQzLjkzNy0yLjA3IDIuMDkzLTIuMDd6IiBmaWxsPSJ1cmwoI2xvYmUtaWNvbnMtbWluaW1heC1fUl8wXykiIGZpbGwtcnVsZT0ibm9uemVybyI+PC9wYXRoPjwvc3ZnPg==","stepfun":"data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPlN0ZXBmdW48L3RpdGxlPjxwYXRoIGQ9Ik0yMi4wMTIgMGgxLjAzMnYuOTI3SDI0di45NjhoLS45NTZWMy43OGgtMS4wMzJWMS44OTZoLTEuODc4di0uOTdoMS44NzhWMHpNMi42IDEyLjM3MVYxLjg3aC45Njl2MTAuNTAyaC0uOTd6bTEwLjQyMy42NmgxMC45NXYuOTE4aC02LjIwOHY5LjU3OWgtNC43NDJWMTMuMDN6TTUuNjI5IDMuMzMzdjEyLjM1NkgwdjQuNTFoMTAuMzg2VjhMMjAuODU5IDhsLS4wMDMtNC42NjgtMTUuMjI3LjAwMXoiIGZpbGw9InVybCgjbG9iZS1pY29ucy1zdGVwZnVuLV9SXzBfKSIgZmlsbC1ydWxlPSJldmVub2RkIj48L3BhdGg+PGRlZnM+PGxpbmVhckdyYWRpZW50IGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIiBpZD0ibG9iZS1pY29ucy1zdGVwZnVuLV9SXzBfIiB4MT0iMS42NDYiIHgyPSIxOC4zNDIiIHkxPSIxLjkxNiIgeTI9IjIyLjA5MSI+PHN0b3Agc3RvcC1jb2xvcj0iIzAxQTlGRiI+PC9zdG9wPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzAxNjBGRiI+PC9zdG9wPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjwvc3ZnPg==","baichuan":"data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkJhaWNodWFuPC90aXRsZT48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImxvYmUtaWNvbnMtYmFpY2h1YW4tX1JfMF8iIHgxPSIxNy43NjQlIiB4Mj0iMTAwJSIgeTE9IjguNjc4JSIgeTI9IjkxLjMyMiUiPjxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNGRUMxM0UiPjwvc3RvcD48c3RvcCBvZmZzZXQ9IjEwMCUiIHN0b3AtY29sb3I9IiNGRjY5MzMiPjwvc3RvcD48L2xpbmVhckdyYWRpZW50PjwvZGVmcz48cGF0aCBkPSJNNy4zMzMgMmgtMy4ybC0yIDQuMzMzVjE3LjhMMCAyMmg1LjJsMi4wMjgtNC4yTDcuMzMzIDJ6bTcuMzM0IDBoLTUuMnYyMGg1LjJWMnpNMTYuOCA3LjczM0gyMlYyMmgtNS4yVjcuNzMzek0yMiAyaC01LjJ2NC4xMzNIMjJWMnoiIGZpbGw9InVybCgjbG9iZS1pY29ucy1iYWljaHVhbi1fUl8wXykiIGZpbGwtcnVsZT0ibm9uemVybyI+PC9wYXRoPjwvc3ZnPg==","spark":"data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPlNwYXJrPC90aXRsZT48cGF0aCBkPSJNMiAxMy4wOEMyIDkuMTgyIDQuNzcyIDYuMzY3IDkuMzIgMi4xMjJjLS42NSA3Ljg4MyA2LjQxIDguMjcyIDUuMDIzIDEyLjIxNC0uOTkgMi44MTUtNC4yNDQgMS45NDktNC41OSAxLjM0MiAwIDAgMS4yMTIuMzQ3IDEuMzg1LS44NjYuMTc0LTEuMjEzLTIuMjUyLTEuODYyLTMuODEtNC45MzctMi42IDIuOTg4LS45NTQgOS4wMDggNC4yIDkuMDA4IDQuNzY0IDAgNi41ODMtNC45MzcgNC44OTQtOC4wOTkgMCAwIDQuMDcxLjY5MyA0LjQxOCAzLjgxMS4zNDYgMy4xMTktMy42MzggOC41MzMtOS4wOTUgOC40MDNDNi4yODggMjIuODY4IDIgMTguODQgMiAxMy4wOHoiIGZpbGw9IiMzREM4RjkiPjwvcGF0aD48cGF0aCBkPSJNMTcuODUyIDYuMTA3TDExLjYxNSAwYy0uNTIgNS45MzMuODY2IDguMzc0IDQuODk0IDkuNDg1IDIuNzI5Ljc1MyAzLjMwNyAxLjA0IDQuNTA0IDIuNzcyLS4zMzgtMi40MDctLjc4LTMuODEyLTMuMTYxLTYuMTV6IiBmaWxsPSIjRUEwMTAwIj48L3BhdGg+PHBhdGggY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNOS4wMzMgMTguMzIzYy43MDkuMzU0IDEuNTQyLjU2IDIuNDk1LjU2IDQuNzY0IDAgNi41ODMtNC45MzcgNC44OTQtOC4wOTkgMCAwIDQuMDcxLjY5MyA0LjQxOCAzLjgxMS4xNTYgMS40MDMtLjU2NSAzLjI3LTEuOTAyIDQuODktMy40NTggMS41Ny03LjI5Ljg0LTkuOTA1LTEuMTYyeiIgZmlsbD0iIzE2NTJEOCIgZmlsbC1ydWxlPSJldmVub2RkIj48L3BhdGg+PC9zdmc+"};
+const MODEL_META = {
+  DeepSeek:         { icon:'deepseek', name:'DeepSeek-V3' },
+  'DeepSeek-V3':    { icon:'deepseek', name:'DeepSeek-V3' },
+  'DeepSeek-R1':    { icon:'deepseek', name:'DeepSeek-R1' },
+  Qwen:             { icon:'qwen',     name:'通义千问 Qwen-Max' },
+  'Qwen-Max':       { icon:'qwen',     name:'通义千问 Qwen-Max' },
+  Doubao:           { icon:'doubao',   name:'豆包 Doubao-1.5-Pro' },
+  'Doubao-1.5-Pro': { icon:'doubao',   name:'豆包 Doubao-1.5-Pro' },
+  Kimi:             { icon:'kimi',     name:'Kimi k1.5 (月之暗面)' },
+  'Kimi-k1.5':      { icon:'kimi',     name:'Kimi k1.5 (月之暗面)' },
+  Zhipu:            { icon:'zhipu',    name:'智谱 GLM-4-Plus' },
+  'GLM-4-Plus':     { icon:'zhipu',    name:'智谱 GLM-4-Plus' },
+  Wenxin:           { icon:'wenxin',   name:'文心一言 ERNIE 4.5' },
+  Hunyuan:          { icon:'hunyuan',  name:'腾讯混元 Hunyuan-TurboS' },
+  MiniMax:          { icon:'minimax',  name:'MiniMax-Text-01' },
+  StepFun:          { icon:'stepfun',  name:'阶跃星辰 Step-2' },
+  Baichuan:         { icon:'baichuan', name:'百川 Baichuan-4' },
+  Spark:            { icon:'spark',    name:'讯飞星火 Spark Max' }
+};
+function modelIconEl(modelName) {
+  const m = MODEL_META[modelName] || MODEL_META.DeepSeek;
+  return `<span class="model-tip" data-tip="${m.name}" tabindex="0"><img class="model-ico" src="${MODEL_ICONS[m.icon]}" alt="${m.name}" /></span>`;
+}
+function modelCostBadge(modelName, cost) {
+  const m = MODEL_META[modelName] || MODEL_META.DeepSeek;
+  return `<span class="cost-badge mono model-tip" data-tip="${m.name} · 单次花费 ${cost}" tabindex="0"><img class="model-ico" src="${MODEL_ICONS[m.icon]}" alt="${m.name}" />${cost}</span>`;
+}
+let judgeReady = false;
+const judgeScores = {
+  'DeepSeek-V3': { total:'8.4', dims:[['指令遵循',9],['视觉结构',8],['边界容错',8],['精简度',8],['性价比',9]] },
+  'Qwen-Max': { total:'8.1', dims:[['指令遵循',8],['视觉结构',9],['边界容错',8],['精简度',7],['性价比',7]] },
+  'Doubao-1.5-Pro': { total:'7.3', dims:[['指令遵循',7],['视觉结构',7],['边界容错',6],['精简度',8],['性价比',8]] }
+};
+const works = [
+  { title:'3D 交互太阳系网页', cat:'html_app', hasCover:true, costModel:'DeepSeek-V3', models:['DeepSeek','Qwen','Doubao'], desc:'保留全部轨道动画与拖拽缩放，单文件直接运行。', author:'林同学', cost:'¥0.015', forks:42, bg:'#1D3557', accent:'#FA5C5C', playable:true },
+  { title:'新能源出海商业研报', cat:'doc_report', hasCover:false, costModel:'Kimi-k1.5', excerptLabel:'研报核心结论', excerpt:'2026 东南亚电动车渗透率突破 18%，本地化组装厂可将关税成本压降 14%–22%。内置 3 张财务测算对比表与敏感性区间。', models:['Kimi','DeepSeek','Qwen'], desc:'含关键财务指标对比表与区域渗透率分析模板。', author:'投研笔记', cost:'¥0.031', forks:18, bg:'#2B2D42', accent:'#D97706', playable:false },
+  { title:'财务 SaaS 数据大屏', cat:'html_app', hasCover:true, costModel:'DeepSeek-V3', models:['DeepSeek','Qwen','Doubao'], desc:'同一份大屏提示词，三模型响应式图表排版实测。', author:'数据喵', cost:'¥0.022', forks:29, bg:'#1B4332', accent:'#34D399', playable:true },
+  { title:'竞品需求尽调审查流', cat:'doc_report', hasCover:false, costModel:'Zhipu', excerptLabel:'核心提示词', excerpt:'“请以资深投资顾问视角审查以下产品创意，列出 5 个可能导致失败的隐形漏洞、毛利风险与最小验证方案，按严重度排序输出表格。”', isPrompt:true, models:['Zhipu','Wenxin'], desc:'输入想法自动拆解市场空白、商业漏洞与定价。', author:'产品老陈', cost:'¥0.026', forks:27, bg:'#4A4E69', accent:'#2563EB', playable:false },
+  { title:'极简本地拖拽看板', cat:'html_app', hasCover:false, costModel:'Doubao-1.5-Pro', excerptLabel:'单文件特性摘要', excerpt:'零依赖原生 JS 实现三列拖拽、本地 localStorage 自动保存、键盘快捷键新增任务及 375px 手机端横向滑动适配。', models:['DeepSeek','Qwen','Doubao'], desc:'零依赖原生 JS 实现任务列拖拽与本地保存。', author:'VibeCoder', cost:'¥0.014', forks:34, bg:'#264653', accent:'#0EA5E9', playable:true },
+  { title:'物理弹球消除小游戏', cat:'html_app', hasCover:true, costModel:'MiniMax', models:['MiniMax','Doubao'], desc:'单文件 Canvas 碰撞物理引擎，手机横竖屏可玩。', author:'像素工坊', cost:'¥0.018', forks:51, bg:'#3B1F2B', accent:'#F472B6', playable:true },
+  { title:'独立产品定价页模板', cat:'html_app', hasCover:false, costModel:'Hunyuan', excerptLabel:'核心提示词', excerpt:'“生成一个浅色高转化 SaaS 定价页，包含免费/专业/团队三栏对比、年付省 20% 开关、FAQ 折叠面板，严禁使用多余渐变。”', isPrompt:true, models:['Hunyuan','Qwen'], desc:'亮色高转化定价对比表与年付月付切换交互。', author:'前端小北', cost:'¥0.019', forks:15, bg:'#3D405B', accent:'#16A34A', playable:true },
+  { title:'交互式算法排序演示', cat:'html_app', hasCover:false, costModel:'DeepSeek-V3', excerptLabel:'功能亮点', excerpt:'支持快排、归并、堆排序 3 种模式实时同屏竞速，内置数组规模与播放速度滑块，高亮每次比较与交换操作次数。', models:['DeepSeek'], desc:'快排、归并、堆排序分步动画与速度滑块控制。', author:'算法课代表', cost:'¥0.012', forks:39, bg:'#14213D', accent:'#9333EA', playable:true }
+];
+
+const turns = [
+  { id:'t1', role:'user', title:'第 1 轮', text:'请用单文件 HTML + Canvas 写一个 3D 太阳系轨道动画。', tokens:120, cost:'-', hasOutput:false },
+  { id:'t2', role:'assistant', title:'第 2 轮 · v1', model:'DeepSeek-V3', text:'已生成基础椭圆轨道与行星公转动画。', tokens:2840, cost:'¥0.008', hasOutput:true },
+  { id:'t3', role:'user', title:'第 3 轮', text:'刚才引入的外部 CDN 404 了，帮我改成零依赖版本。', tokens:640, cost:'-', hasOutput:false },
+  { id:'t4', role:'assistant', title:'第 4 轮 · v2 最终版', model:'DeepSeek-V3', text:'已移除外链，改为纯 Canvas 自渲染并适配 375px 手机屏幕。', tokens:4120, cost:'¥0.015', hasOutput:true }
+];
+
+const cutSet = new Set();
+const runs = [
+  { model:'DeepSeek-V3', ttft:'420ms', time:'3.8s', tokens:'2,150', cost:'¥0.015', win:'最低成本', think:'移除外部 CDN，改用原生 Canvas 2D 椭圆投影...', code:'<canvas id="solar"></canvas>\n<!-- 零依赖 · 含手机端适配 -->', note:'单文件直接可运行，成本最低。', done:true },
+  { model:'Qwen-Max', ttft:'360ms', time:'3.1s', tokens:'2,480', cost:'¥0.048', win:'最快', think:'构建行星角速度数组与交互缩放矩阵...', code:'<canvas id="orbit"></canvas>\n<!-- 含鼠标缩放与光晕 -->', note:'速度最快，光晕细节丰富。', done:true },
+  { model:'Doubao-1.5-Pro', ttft:'510ms', time:'4.5s', tokens:'1,980', cost:'¥0.019', win:'', think:'采用深空渐变底色并绘制土星环倾斜角度...', code:'<canvas id="space"></canvas>\n<!-- 简洁轻量 -->', note:'代码简洁，缺少重置视角按钮。', done:true }
+];
+
+const bills = [{ type:'注册赠送', delta:'+200', bal:'200', note:'新用户余额' }];
+
+function go(id) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.getElementById('page-' + id).classList.add('active');
+  document.querySelectorAll('.nav-link').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+  window.scrollTo({ top: 0 });
+}
+
+function toast(msg) {
+  const el = document.getElementById('toastBox');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+function setCat(c, btn) {
+  catFilter = c;
+  document.querySelectorAll('#catList .side-item').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderGrid();
+}
+
+function setModelFilter(m) { modelFilter = m; renderGrid(); }
+function quickSearch(k) { document.getElementById('globalSearch').value = k; go('explore'); renderGrid(); }
+function onGlobalSearch() { go('explore'); renderGrid(); }
+function setSort(s, btn) {
+  sortBy = s;
+  btn.parentElement.querySelectorAll('.sort-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderGrid();
+}
+
+function renderGrid() {
+  const q = (document.getElementById('globalSearch').value || '').trim().toLowerCase();
+  let list = works.filter(w =>
+    (catFilter === 'all' || w.cat === catFilter) &&
+    (modelFilter === 'all' || w.models.includes(modelFilter)) &&
+    (!q || w.title.toLowerCase().includes(q) || w.desc.toLowerCase().includes(q))
+  );
+  if (sortBy === 'forks') list.sort((a,b) => b.forks - a.forks);
+  document.getElementById('resultCount').textContent = `共 ${list.length} 个作品`;
+  const el = document.getElementById('gameGrid');
+  if (!list.length) {
+    el.innerHTML = '<div style="grid-column:1/-1;padding:48px;text-align:center;background:#FFF;border:1px solid var(--border);border-radius:3px"><div style="color:var(--ink-muted);margin-bottom:10px">没有找到匹配的作品</div><button class="btn btn-sm" onclick="document.getElementById(\'globalSearch\').value=\'\';catFilter=\'all\';modelFilter=\'all\';renderGrid()">查看全部</button></div>';
+    return;
+  }
+  const capBar = (w) => {
+    const hasPlay = !!w.playable;
+    const hasDoc = w.hasDoc ?? (w.cat === 'doc_report');
+    const hasCmp = (w.models || []).length >= 2;
+    return `<span class="cap-strip" aria-label="作品能力标识">
+      <span class="cap-icon ${hasPlay ? 'cap-on-play' : 'cap-off'}" title="${hasPlay ? '可在线运行 HTML' : '不含在线运行 HTML'}">▶</span>
+      <span class="cap-icon ${hasDoc ? 'cap-on-doc' : 'cap-off'}" title="${hasDoc ? '含结构化研报/文稿' : '不含结构化研报/文稿'}">📄</span>
+      <span class="cap-icon ${hasCmp ? 'cap-on-cmp' : 'cap-off'}" title="${hasCmp ? `已实测 ${w.models.length} 个模型对比` : '暂未进行多模型对比'}">⇄</span>
+    </span>`;
+  };
+  el.innerHTML = list.map(w => w.hasCover ? `
+    <article class="game-cell" onclick="openWork('${w.cat}','${w.title}')">
+      <div class="game-thumb" style="background:${w.bg}">
+        <svg viewBox="0 0 315 210" width="100%" height="100%" aria-hidden="true">
+          <circle cx="245" cy="95" r="46" fill="${w.accent}" fill-opacity="0.28"/>
+          <circle cx="245" cy="95" r="24" fill="${w.accent}" fill-opacity="0.85"/>
+          <rect x="22" y="54" width="142" height="12" rx="2" fill="#FFFFFF" fill-opacity="0.85"/>
+          <rect x="22" y="76" width="110" height="8" rx="2" fill="#FFFFFF" fill-opacity="0.4"/>
+          <rect x="22" y="92" width="128" height="8" rx="2" fill="#FFFFFF" fill-opacity="0.25"/>
+        </svg>
+      </div>
+      <div class="game-info">
+        <div class="game-title-row">
+          <h2 class="game-title">${w.title}</h2>
+        </div>
+        <p class="game-text">${w.desc}</p>
+        <div class="game-author">${modelCostBadge(w.costModel, w.cost)}<span>${w.author}</span></div>
+        <div class="game-foot">
+          ${capBar(w)}
+          <span class="mono">Fork ${w.forks}</span>
+        </div>
+      </div>
+    </article>
+  ` : `
+    <article class="game-cell no-cover" style="--card-accent:${w.accent}" onclick="openWork('${w.cat}','${w.title}')">
+      <div class="text-card-body">
+        <div class="text-card-top">
+          <h2 class="text-card-title">${w.title}</h2>
+        </div>
+        <div class="excerpt-box">
+          <span class="excerpt-label">${w.excerptLabel || '内容摘要'}</span>
+          <p class="excerpt-text ${w.isPrompt ? 'is-prompt' : ''}">${w.excerpt || w.desc}</p>
+        </div>
+        <div class="game-author">${modelCostBadge(w.costModel, w.cost)}<span>${w.author}</span></div>
+        <div class="game-foot">
+          ${capBar(w)}
+          <span class="mono">Fork ${w.forks}</span>
+        </div>
+      </div>
+    </article>
+  `).join('');
+}
+
+function renderTurns() {
+  document.getElementById('turnList').innerHTML = turns.map((t, i) => `
+    <div class="turn-card ${i === turns.length - 1 ? 'active-turn' : ''}" id="turn-${t.id}">
+      <div class="between" style="margin-bottom:4px">
+        <div class="row">
+          <span class="tag ${t.role === 'user' ? '' : 'tag-green'}">${t.role === 'user' ? '提问' : '产出'}</span>
+          <strong style="font-size:13px">${t.title}</strong>
+          ${t.model ? `<span class="tag mono">${t.model}</span>` : ''}
+        </div>
+        <div class="row">
+          <span class="mono" style="font-size:11.5px;color:var(--ink-muted)">${t.tokens} t</span>
+          ${t.model ? modelCostBadge(t.model, t.cost) : ''}
+          ${t.hasOutput ? `<button class="btn btn-sm" onclick="selectTurn('${t.id}','${t.title} · ${t.model}')">在上方查看</button>` : ''}
+          ${t.role === 'user' ? `<button class="btn btn-sm btn-primary" onclick="go('studio')">从这里 Fork</button>` : ''}
+        </div>
+      </div>
+      <div style="font-size:13px;color:var(--ink-sub)">${t.text}</div>
+    </div>
+  `).join('');
+}
+
+function selectTurn(id, label) {
+  document.querySelectorAll('.turn-card').forEach(c => c.classList.remove('active-turn'));
+  document.getElementById('turn-' + id).classList.add('active-turn');
+  document.getElementById('verTag').textContent = label;
+  toast('已切换至 ' + label);
+}
+
+function setEmbedSize(m) {
+  document.getElementById('embedFrame').classList.toggle('mobile', m === 'mobile');
+}
+function toggleSource() {
+  const c = document.getElementById('embedCode'), s = document.getElementById('solarSvg');
+  const show = c.style.display === 'none';
+  c.style.display = show ? 'block' : 'none';
+  s.style.display = show ? 'none' : 'block';
+}
+
+function renderPruner() {
+  document.getElementById('prunerBox').innerHTML = turns.map(t => `
+    <label class="prune-row ${cutSet.has(t.id) ? 'cut' : ''}">
+      <input type="checkbox" ${cutSet.has(t.id) ? '' : 'checked'} onchange="toggleCut('${t.id}')" />
+      <div style="flex:1">
+        <div class="between"><strong>${t.title}</strong><span class="mono" style="color:var(--ink-muted)">${t.tokens}t</span></div>
+        <div style="color:var(--ink-sub);margin-top:2px">${t.text}</div>
+      </div>
+    </label>
+  `).join('');
+  const all = turns.reduce((s, t) => s + t.tokens, 0);
+  const cut = turns.filter(t => cutSet.has(t.id)).reduce((s, t) => s + t.tokens, 0);
+  document.getElementById('cutStat').textContent = `省 ${Math.round((cut/all)*100)}% Token`;
+}
+function toggleCut(id) { if (cutSet.has(id)) cutSet.delete(id); else cutSet.add(id); renderPruner(); }
+
+function switchMode(m, btn) {
+  compareMode = m;
+  btn.parentElement.querySelectorAll('.sort-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderCompare();
+}
+
+function renderCompare() {
+  document.getElementById('compareCols').innerHTML = runs.map(r => {
+    const j = judgeScores[r.model];
+    const scoreHtml = (judgeReady && j) ? `<div class="score-box">
+      <div class="between"><strong>AI 5 维评分</strong><span class="tag tag-green mono">${j.total} 分</span></div>
+      ${j.dims.map(([k, v]) => `<div class="score-row"><span style="width:52px;color:var(--ink-sub)">${k}</span><div class="score-bar"><div class="score-fill" style="width:${v * 10}%"></div></div><span class="mono" style="width:16px;text-align:right">${v}</span></div>`).join('')}
+    </div>` : '';
+    return `
+    <div class="run-col">
+      <div class="run-col-head">
+        <div class="between">
+          <div class="row" style="gap:6px">${modelIconEl(r.model)}<strong class="mono" style="font-size:13px">${r.model}</strong></div>
+          ${r.win ? `<span class="tag tag-green">${r.win}</span>` : ''}
+        </div>
+        <div class="row mono" style="font-size:11px;color:var(--ink-muted)">
+          <span>首字 ${r.ttft}</span><span>耗时 ${r.time}</span><span>${r.tokens} t</span>${modelCostBadge(r.model, r.cost)}
+        </div>
+      </div>
+      <div class="run-col-body">
+        <div class="think-note">${r.think}</div>
+        ${scoreHtml}
+        ${compareMode === 'preview' ? `
+          <div style="flex:1;min-height:150px;border-radius:3px;background:#1B202B;color:#E2E8F0;display:grid;place-items:center;padding:14px;text-align:center">
+            ${r.done ? `<div><div style="color:#34D399;font-size:12px;font-weight:700;margin-bottom:6px">运行就绪</div><div style="font-size:12px;color:#CBD5E1">${r.note}</div></div>` : '<span class="mono" style="font-size:12px;color:#94A3B8">正在生成...</span>'}
+          </div>
+        ` : compareMode === 'diff' ? `
+          <pre class="mono" style="margin:0;font-size:11.5px;line-height:1.55"><span class="diff-del">- &lt;script src="bad-cdn"&gt;</span><span class="diff-add">+ ${r.code.replace(/</g,'&lt;')}</span></pre>
+        ` : `<div style="font-size:13px;color:var(--ink-sub)">${r.note}</div>`}
+      </div>
+    </div>
+  `;
+  }).join('');
+}
+
+function openWork(cat, title) {
+  const isReport = cat === 'doc_report';
+  document.getElementById('htmlDetailStage').style.display = isReport ? 'none' : 'flex';
+  document.getElementById('reportDetailStage').style.display = isReport ? 'grid' : 'none';
+  document.querySelector('.detail-title').textContent = title;
+  document.getElementById('detailTypeText').textContent = isReport ? '结构化商业研报' : '可运行 HTML 网页';
+  go('detail');
+}
+function changeVisibility() {
+  const v = document.getElementById('visSelect').value;
+  const map = { private:'已设为仅自己可见', unlisted:'已设为凭链接访问', public:'已提交公开审核并展示' };
+  toast(map[v]);
+}
+function runJudge() {
+  judgeReady = true;
+  renderCompare();
+  toast('已完成 5 维评分');
+}
+function openAuth() { document.getElementById('dlgAuth').showModal(); }
+function switchAuthTab(mode) {
+  const isReg = mode === 'register';
+  document.getElementById('tabLogin').classList.toggle('active', !isReg);
+  document.getElementById('tabRegister').classList.toggle('active', isReg);
+  document.getElementById('inviteField').style.display = isReg ? 'block' : 'none';
+  document.getElementById('authSubmitBtn').textContent = isReg ? '验证邀请码并注册' : '立即登录';
+}
+function submitAuth() {
+  document.getElementById('dlgAuth').close();
+  toast('登录成功');
+}
+
+function startCompare() {
+  if (document.getElementById('payMode').value === 'credits') {
+    if (credits < 5) { toast('余额不足，请先充值或使用自己的 API Key'); return; }
+    addBalance(-5, '并发对比', '3 模型并发运行');
+  }
+  document.getElementById('btnRun').style.display = 'none';
+  document.getElementById('btnStop').style.display = 'inline-flex';
+  document.getElementById('compareHint').textContent = '并发运行中...';
+  runs.forEach(r => { r.done = false; });
+  renderCompare();
+  let step = 0;
+  timer = setInterval(() => {
+    step++;
+    if (step === 1) runs[1].done = true;
+    if (step === 2) runs[0].done = true;
+    if (step >= 3) { runs[2].done = true; haltCompare(true); }
+    renderCompare();
+  }, 600);
+}
+function haltCompare(ok) {
+  clearInterval(timer); timer = null;
+  document.getElementById('btnRun').style.display = 'inline-flex';
+  document.getElementById('btnStop').style.display = 'none';
+  document.getElementById('compareHint').textContent = ok ? '全部完成' : '已停止';
+}
+
+const RULES = [
+  { name:'API Key', cls:'tag-danger', re:/\bsk-[a-zA-Z0-9_-]{20,}\b/g, mask:'[已脱敏_API_KEY]' },
+  { name:'手机号', cls:'tag-warn', re:/(?<!\d)1[3-9]\d{9}(?!\d)/g, mask:'[已脱敏_手机号]' },
+  { name:'邮箱', cls:'tag-warn', re:/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, mask:'[已脱敏_邮箱]' },
+  { name:'内网 IP', cls:'tag-warn', re:/\b(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})\b/g, mask:'[已脱敏_内网IP]' }
+];
+function fillSampleChat() {
+  document.getElementById('uploadBox').value = 'User: 帮我调一下 192.168.1.45 上的接口，密钥 sk-proj99887766554433221100，联系邮箱 demo@company.cn，手机 13812345678。\nAssistant: 好的，已生成安全配置。';
+  checkSensitive();
+}
+function checkSensitive() {
+  const v = document.getElementById('uploadBox').value || '';
+  const hits = [];
+  RULES.forEach(r => (v.match(r.re) || []).forEach(m => hits.push({ r, m })));
+  const badge = document.getElementById('piiBadge'), box = document.getElementById('piiItems');
+  if (!hits.length) {
+    badge.className = 'tag tag-green'; badge.textContent = '未发现敏感信息';
+    box.innerHTML = '<div style="font-size:12.5px;color:var(--ink-muted)">当前内容安全，可直接创建作品。</div>';
+    return;
+  }
+  badge.className = 'tag tag-danger'; badge.textContent = `发现 ${hits.length} 处敏感信息`;
+  box.innerHTML = hits.map(h => `<div class="between" style="padding:8px 10px;background:var(--surface-sub);border:1px solid var(--border-light);border-radius:3px;font-size:12px"><span class="tag ${h.r.cls}">${h.r.name}</span><span class="mono">${h.m.slice(0,16)}…</span></div>`).join('');
+}
+function maskSensitive() {
+  let v = document.getElementById('uploadBox').value || '', n = 0;
+  RULES.forEach(r => { v = v.replace(r.re, () => { n++; return r.mask; }); });
+  document.getElementById('uploadBox').value = v;
+  checkSensitive();
+  toast(n ? `已脱敏 ${n} 处信息` : '无需脱敏');
+}
+function submitUpload() { toast('作品已创建'); setTimeout(() => go('detail'), 450); }
+
+function setProvider(u) { document.getElementById('apiBase').value = u; toast('已切换供应商地址'); }
+function addBalance(d, type, note) {
+  credits += d;
+  document.getElementById('topCredits').textContent = `¥${(credits/100).toFixed(2)} 余额`;
+  document.getElementById('balanceText').textContent = `${credits} 积分（¥${(credits/100).toFixed(2)}）`;
+  bills.unshift({ type, delta: (d > 0 ? '+' : '') + d, bal: String(credits), note });
+  renderBills();
+}
+function redeemCard() {
+  const c = (document.getElementById('cardCode').value || '').trim();
+  if (!c) { toast('请输入卡密'); return; }
+  addBalance(990, '卡密兑换', '充值 ¥9.90');
+  document.getElementById('cardCode').value = '';
+  toast('兑换成功，已到账 990 积分');
+}
+function renderBills() {
+  document.getElementById('billBody').innerHTML = bills.map(b => `<tr><td>${b.type}</td><td class="mono" style="color:${b.delta.startsWith('+') ? 'var(--green)' : 'var(--danger)'};font-weight:700">${b.delta}</td><td class="mono">${b.bal}</td><td style="color:var(--ink-muted)">${b.note}</td></tr>`).join('');
+}
+
+function openCompress() { document.getElementById('dlgCompress').showModal(); }
+function openPoster() { document.getElementById('dlgPoster').showModal(); }
+function useCompressed() {
+  document.getElementById('dlgCompress').close();
+  cutSet.add('t1'); cutSet.add('t2'); cutSet.add('t3');
+  renderPruner();
+  go('studio');
+  toast('已载入单轮提示词');
+}
+
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  const out = (e, d) => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+  for (const d of document.querySelectorAll('dialog[closedby="any"]')) {
+    let down = false;
+    d.addEventListener('pointerdown', e => { down = out(e, d); });
+    d.addEventListener('pointerup', e => { if (down && out(e, d)) d.close(); });
+  }
+}
+
+(function stars() {
+  const g = document.getElementById('starField');
+  for (let i = 0; i < 40; i++) {
+    const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    c.setAttribute('cx', (i * 19.7) % 800); c.setAttribute('cy', (i * 41.3) % 420);
+    c.setAttribute('r', i % 3 === 0 ? 1.6 : 1); c.setAttribute('fill', '#E2E8F0'); c.setAttribute('opacity', '0.7');
+    g.appendChild(c);
+  }
+  let t = 0;
+  setInterval(() => {
+    t += 0.025;
+    document.getElementById('planetA').setAttribute('cx', 400 + Math.cos(t * 1.3) * 120);
+    document.getElementById('planetA').setAttribute('cy', 210 + Math.sin(t * 1.3) * 44);
+    document.getElementById('planetB').setAttribute('cx', 400 + Math.cos(t * 0.7 + 2) * 205);
+    document.getElementById('planetB').setAttribute('cy', 210 + Math.sin(t * 0.7 + 2) * 74);
+  }, 50);
+})();
+
+renderGrid(); renderTurns(); renderPruner(); renderCompare(); checkSensitive(); renderBills();
+</script>
+</body>
+</html>

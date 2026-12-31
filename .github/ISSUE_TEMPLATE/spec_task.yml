@@ -1,0 +1,46 @@
+name: SPEC 任务（AI/人工实施卡）
+description: 基于 docs/ai_implementation_spec.md 跟踪一项目标驱动实施任务
+title: "[SPEC-XX] "
+labels: ["spec"]
+body:
+  - type: input
+    id: spec_id
+    attributes:
+      label: SPEC 编号
+      placeholder: 例如 SPEC-02
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 主要模块
+      options:
+        - backend-go (Go API / Sandbox / PG)
+        - frontend-nuxt (Nuxt 3 混合渲染)
+        - extension (Chrome MV3 插件)
+        - deploy (Nginx / Docker)
+        - ui-ux (原型与设计规范)
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: 目标意图（Goal）
+      placeholder: 用 1-2 句话说明本任务要达成的核心结果
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 自动化验收标准（Acceptance Criteria）
+      placeholder: "- [ ] 验收项 1\n- [ ] 验收项 2"
+    validations:
+      required: true
+  - type: checkboxes
+    id: invariants
+    attributes:
+      label: RFC-2119 架构与安全铁律确认
+      options:
+        - label: 不在 Nuxt 3 中引入数据库连接、积分扣减或服务端 BYOK 密钥存储
+        - label: BYOK API Key 零落库、零日志
+        - label: HTML 沙盒维持独立域名隔离、connect-src 'none' 且禁止 allow-same-origin
