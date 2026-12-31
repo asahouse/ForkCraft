@@ -287,12 +287,16 @@ func checkRedis(ctx context.Context, rawAddr string) string {
 	}
 
 	host := rawAddr
+	password := ""
 	if strings.Contains(rawAddr, "://") {
 		u, err := url.Parse(rawAddr)
 		if err != nil || u.Host == "" {
 			return "disconnected"
 		}
 		host = u.Host
+		if u.User != nil {
+			password, _ = u.User.Password()
+		}
 	}
 	if _, _, err := net.SplitHostPort(host); err != nil {
 		host = net.JoinHostPort(host, "6379")
@@ -310,6 +314,16 @@ func checkRedis(ctx context.Context, rawAddr string) string {
 	}
 
 	reader := bufio.NewReader(conn)
+	if password != "" {
+		cmd := fmt.Sprintf("*2\r\n$4\r\nAUTH\r\n$%d\r\n%s\r\n", len(password), password)
+		if _, err := conn.Write([]byte(cmd)); err != nil {
+			return "disconnected"
+		}
+		authLine, err := reader.ReadString('\n')
+		if err != nil || !strings.HasPrefix(authLine, "+OK") {
+			return "disconnected"
+		}
+	}
 	if _, err := conn.Write([]byte("*1\r\n$4\r\nPING\r\n")); err != nil {
 		return "disconnected"
 	}

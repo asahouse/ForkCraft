@@ -56,8 +56,11 @@ services:
       PORT: 8080
       DATABASE_URL: postgres://${POSTGRES_USER:-forkcraft}:${POSTGRES_PASSWORD:-change-me-in-env}@postgres:5432/${POSTGRES_DB:-forkcraft}?sslmode=disable
       REDIS_URL: redis://:${REDIS_PASSWORD:-change-me-in-env}@redis:6379/0
+      REDIS_ADDR: redis://:${REDIS_PASSWORD:-change-me-in-env}@redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-change-me-jwt-secret}
       SANDBOX_SIGNING_SECRET: ${SANDBOX_SIGNING_SECRET:-change-me-sandbox-secret}
+      SANDBOX_ORIGIN: ${NUXT_PUBLIC_SANDBOX_ORIGIN:-http://sandbox.localhost}
+      INVITE_CODES: ${INVITE_CODES:-FORK-BETA-001}
       MODERATION_MOCK: ${MODERATION_MOCK:-true}
     depends_on:
       postgres:
@@ -80,8 +83,12 @@ services:
     restart: unless-stopped
     environment:
       SANDBOX_PORT: 8090
+      DATABASE_URL: postgres://${POSTGRES_USER:-forkcraft}:${POSTGRES_PASSWORD:-change-me-in-env}@postgres:5432/${POSTGRES_DB:-forkcraft}?sslmode=disable
       SANDBOX_FRAME_ANCESTORS: ${SANDBOX_FRAME_ANCESTORS:-http://localhost http://localhost:3000}
       SANDBOX_SIGNING_SECRET: ${SANDBOX_SIGNING_SECRET:-change-me-sandbox-secret}
+    depends_on:
+      postgres:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8090/health | grep -q '\"status\":\"ok\"' || exit 1"]
       interval: 15s
@@ -101,6 +108,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ../backend/migrations/0001_init.sql:/docker-entrypoint-initdb.d/0001_init.sql:ro
+      - ../backend/migrations/0002_auth_password.sql:/docker-entrypoint-initdb.d/0002_auth_password.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-forkcraft} -d ${POSTGRES_DB:-forkcraft}"]
       interval: 10s
