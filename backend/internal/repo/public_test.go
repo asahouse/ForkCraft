@@ -90,3 +90,42 @@ func TestExploreOrderSQLAlwaysHasDeterministicTieBreaker(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildExploreWhereTagFilter(t *testing.T) {
+	where, args := buildExploreWhere(ExploreFilter{Tag: " #3D网页 "})
+	if !strings.Contains(where, "$1 = ANY(p.tags)") {
+		t.Errorf("where missing parameterized tag filter: %s", where)
+	}
+	if strings.Contains(where, "3D网页") {
+		t.Errorf("tag value leaked into SQL text: %s", where)
+	}
+	wantArgs := []any{"3D网页"}
+	if !reflect.DeepEqual(args, wantArgs) {
+		t.Errorf("args = %#v, want %#v", args, wantArgs)
+	}
+}
+
+func TestNormalizeTags(t *testing.T) {
+	got := NormalizeTags([]string{" #AI ", "ai", "", "  ", "##", "Web3", "AI", "数据可视化"})
+	want := []string{"AI", "Web3", "数据可视化"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("NormalizeTags = %#v, want %#v", got, want)
+	}
+
+	empty := NormalizeTags(nil)
+	if empty == nil || len(empty) != 0 {
+		t.Errorf("NormalizeTags(nil) = %#v, want non-nil empty slice", empty)
+	}
+
+	long := strings.Repeat("长", 30)
+	truncated := NormalizeTags([]string{long})
+	if len(truncated) != 1 || len([]rune(truncated[0])) != 20 {
+		t.Errorf("truncated tag = %#v", truncated)
+	}
+
+	many := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"}
+	capped := NormalizeTags(many)
+	if len(capped) != 8 {
+		t.Errorf("len(NormalizeTags(many)) = %d, want 8", len(capped))
+	}
+}

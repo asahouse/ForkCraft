@@ -71,6 +71,7 @@ type publicProjectResponse struct {
 	Title             string                 `json:"title"`
 	Summary           string                 `json:"summary"`
 	Category          string                 `json:"category"`
+	Tags              []string               `json:"tags"`
 	Visibility        string                 `json:"visibility"`
 	AuditStatus       string                 `json:"audit_status"`
 	IsVerified        bool                   `json:"is_verified"`
@@ -109,10 +110,14 @@ func (h *PublicHandler) Explore(w http.ResponseWriter, r *http.Request) {
 		pageSize = repo.MaxExplorePageSize
 	}
 
+	tag := strings.TrimSpace(query.Get("tag"))
+	tag = strings.TrimSpace(strings.TrimLeft(tag, "#"))
+
 	filter := repo.ExploreFilter{
 		Category: category,
 		Model:    strings.TrimSpace(query.Get("model")),
 		Query:    strings.TrimSpace(query.Get("q")),
+		Tag:      tag,
 		Sort:     strings.ToLower(strings.TrimSpace(query.Get("sort"))),
 		Page:     page,
 		PageSize: pageSize,
@@ -230,12 +235,18 @@ func (h *PublicHandler) buildProjectResponse(detail *repo.ProjectDetail, isOwner
 		defaultArtifactID = artifacts[0].ID
 	}
 
+	tags := detail.Tags
+	if tags == nil {
+		tags = []string{}
+	}
+
 	return publicProjectResponse{
 		ID:                detail.ID,
 		Slug:              detail.Slug,
 		Title:             detail.Title,
 		Summary:           detail.Summary,
 		Category:          detail.Category,
+		Tags:              tags,
 		Visibility:        detail.Visibility,
 		AuditStatus:       detail.AuditStatus,
 		IsVerified:        detail.IsVerified,

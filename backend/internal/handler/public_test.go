@@ -422,3 +422,37 @@ func TestPublicProjectNoDatabaseReturnsInternal(t *testing.T) {
 		t.Errorf("code = %d, want %d", env.Code, httpx.CodeInternal)
 	}
 }
+
+func TestPublicExploreParsesTagFilter(t *testing.T) {
+	store := &fakePublicStore{exploreResult: &repo.ExploreResult{Items: []repo.ExploreItem{}}}
+	h := NewPublicHandlerWithStore(store, publicTestConfig())
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/public/explore?tag=%20%233D%E7%BD%91%E9%A1%B5%20", nil)
+	req = req.WithContext(httpx.WithRequestID(req.Context(), testRequestID))
+	rec := httptest.NewRecorder()
+	h.Explore(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if store.lastFilter.Tag != "3D网页" {
+		t.Errorf("tag filter = %q, want %q", store.lastFilter.Tag, "3D网页")
+	}
+}
+
+func TestPublicProjectExposesTags(t *testing.T) {
+	detail := sampleDetail(repo.VisibilityPublic)
+	detail.Tags = []string{"AI", "看板"}
+	store := &fakePublicStore{detailResult: detail}
+	h := NewPublicHandlerWithStore(store, publicTestConfig())
+	rec := httptest.NewRecorder()
+	h.ProjectDetail(rec, newDetailRequest("demo-work"))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	data := decodePublicDetail(t, rec)
+	tags, ok := data["tags"].([]any)
+	if !ok || len(tags) != 2 || tags[0] != "AI" || tags[1] != "看板" {
+		t.Errorf("tags = %v", data["tags"])
+	}
+}

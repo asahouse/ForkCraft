@@ -23,6 +23,7 @@ type ExploreFilter struct {
 	Category string
 	Model    string
 	Query    string
+	Tag      string
 	Sort     string
 	Page     int
 	PageSize int
@@ -35,6 +36,7 @@ type ExploreItem struct {
 	Title          string   `json:"title"`
 	Summary        string   `json:"summary"`
 	Category       string   `json:"category"`
+	Tags           []string `json:"tags"`
 	CoverImageURL  string   `json:"cover_image_url,omitempty"`
 	IsVerified     bool     `json:"is_verified"`
 	ViewCount      int      `json:"view_count"`
@@ -64,6 +66,7 @@ type ProjectDetail struct {
 	Title             string            `json:"title"`
 	Summary           string            `json:"summary"`
 	Category          string            `json:"category"`
+	Tags              []string          `json:"tags"`
 	Visibility        string            `json:"visibility"`
 	AuditStatus       string            `json:"audit_status"`
 	IsVerified        bool              `json:"is_verified"`
@@ -150,8 +153,19 @@ func buildExploreWhere(filter ExploreFilter) (string, []any) {
 		placeholder := "$" + itoa(len(args))
 		where = append(where, "EXISTS (SELECT 1 FROM conversation_nodes mn WHERE mn.project_id = p.id AND mn.model_name ILIKE "+placeholder+")")
 	}
+	if tag := normalizeTagFilter(filter.Tag); tag != "" {
+		args = append(args, tag)
+		placeholder := "$" + itoa(len(args))
+		where = append(where, placeholder+" = ANY(p.tags)")
+	}
 
 	return strings.Join(where, " AND "), args
+}
+
+func normalizeTagFilter(raw string) string {
+	tag := strings.TrimSpace(raw)
+	tag = strings.TrimSpace(strings.TrimLeft(tag, "#"))
+	return tag
 }
 
 // exploreOrderSQL always ends with p.id DESC so pagination is deterministic when
@@ -192,6 +206,7 @@ func ListExplore(ctx context.Context, pool *db.Pool, filter ExploreFilter) (*Exp
 	listArgs := append(append([]any{}, args...), pageSize, (page-1)*pageSize)
 
 	listSQL := `SELECT p.id::text, p.slug, p.title, COALESCE(p.summary, ''), p.category,
+	       COALESCE(p.tags, '{}'),
 	       COALESCE(p.cover_image_url, ''), p.is_verified, p.view_count, p.fork_count,
 	       COALESCE(pn.model_name, ''), COALESCE(pn.est_cost_cny, 0)::float8,
 	       EXISTS (SELECT 1 FROM artifacts a WHERE a.project_id = p.id AND a.artifact_type = 'html'),
@@ -248,7 +263,7 @@ func ListExplore(ctx context.Context, pool *db.Pool, filter ExploreFilter) (*Exp
 			excerptRaw string
 		)
 		if err := rows.Scan(
-			&item.ID, &item.Slug, &item.Title, &item.Summary, &item.Category,
+			&item.ID, &item.Slug, &item.Title, &item.Summary, &item.Category, &item.Tags,
 			&item.CoverImageURL, &item.IsVerified, &item.ViewCount, &item.ForkCount,
 			&item.PrimaryModel, &item.PrimaryCostCNY,
 			&item.HasHTML, &item.HasDoc, &item.HasCompare,
@@ -259,6 +274,9 @@ func ListExplore(ctx context.Context, pool *db.Pool, filter ExploreFilter) (*Exp
 		item.Excerpt = buildExcerpt(excerptRaw)
 		if item.Models == nil {
 			item.Models = []string{}
+		}
+		if item.Tags == nil {
+			item.Tags = []string{}
 		}
 		items = append(items, item)
 	}
@@ -285,6 +303,7 @@ func GetProjectBySlug(ctx context.Context, pool *db.Pool, slug string) (*Project
 	var detail ProjectDetail
 	err := raw.QueryRow(ctx,
 		`SELECT id::text, owner_id::text, slug, title, COALESCE(summary, ''), category,
+		        COALESCE(tags, '{}'),
 		        visibility, audit_status, is_verified, COALESCE(cover_image_url, ''),
 		        COALESCE(default_node_id::text, ''), view_count, fork_count,
 		        created_at, updated_at
@@ -293,6 +312,7 @@ func GetProjectBySlug(ctx context.Context, pool *db.Pool, slug string) (*Project
 		slug,
 	).Scan(
 		&detail.ID, &detail.OwnerID, &detail.Slug, &detail.Title, &detail.Summary, &detail.Category,
+		&detail.Tags,
 		&detail.Visibility, &detail.AuditStatus, &detail.IsVerified, &detail.CoverImageURL,
 		&detail.DefaultNodeID, &detail.ViewCount, &detail.ForkCount,
 		&detail.CreatedAt, &detail.UpdatedAt,
@@ -302,6 +322,9 @@ func GetProjectBySlug(ctx context.Context, pool *db.Pool, slug string) (*Project
 			return nil, ErrNotFound
 		}
 		return nil, err
+	}
+	if detail.Tags == nil {
+		detail.Tags = []string{}
 	}
 
 	nodes, err := getProjectNodes(ctx, raw, detail.ID)

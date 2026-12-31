@@ -23,8 +23,9 @@ func NewProjectsHandler(pool *db.Pool) *ProjectsHandler {
 }
 
 type updateProjectRequest struct {
-	Title    string `json:"title"`
-	Category string `json:"category"`
+	Title    string    `json:"title"`
+	Category string    `json:"category"`
+	Tags     *[]string `json:"tags"`
 }
 
 // List handles GET /api/v1/projects?visibility=all|public|unlisted|private.
@@ -78,7 +79,7 @@ func (h *ProjectsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item, err := repo.UpdateProjectMeta(r.Context(), h.pool, projectID, ownerID, req.Title, req.Category)
+	item, err := repo.UpdateProjectMeta(r.Context(), h.pool, projectID, ownerID, req.Title, req.Category, req.Tags)
 	if err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, reqID)

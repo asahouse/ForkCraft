@@ -9,6 +9,7 @@ interface MyProject {
   slug: string
   title: string
   category: string
+  tags?: string[]
   visibility: 'private' | 'unlisted' | 'public'
   source_platform: string
   node_count: number
@@ -27,6 +28,7 @@ const feedback = ref<{ type: 'ok' | 'error'; text: string } | null>(null)
 
 const editingId = ref<string | null>(null)
 const editingTitle = ref('')
+const editingTags = ref('')
 const confirmDeleteId = ref<string | null>(null)
 const busyId = ref<string | null>(null)
 
@@ -75,15 +77,32 @@ async function loadProjects() {
   }
 }
 
+function parseTags(raw: string): string[] {
+  const result: string[] = []
+  const seen = new Set<string>()
+  for (const part of raw.split(/[\s,，]+/)) {
+    const tag = part.trim().replace(/^#+/, '').trim()
+    if (!tag) continue
+    const key = tag.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(tag)
+    if (result.length >= 8) break
+  }
+  return result
+}
+
 function startRename(proj: MyProject) {
   editingId.value = proj.id
   editingTitle.value = proj.title
+  editingTags.value = (proj.tags || []).map((tag) => `#${tag}`).join(' ')
   feedback.value = null
 }
 
 function cancelRename() {
   editingId.value = null
   editingTitle.value = ''
+  editingTags.value = ''
 }
 
 async function saveRename(proj: MyProject) {
@@ -92,6 +111,7 @@ async function saveRename(proj: MyProject) {
     feedback.value = { type: 'error', text: '作品标题不能为空。' }
     return
   }
+  const nextTags = parseTags(editingTags.value)
   busyId.value = proj.id
   feedback.value = null
   try {
@@ -99,18 +119,20 @@ async function saveRename(proj: MyProject) {
       method: 'PATCH',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: nextTitle, category: proj.category })
+      body: JSON.stringify({ title: nextTitle, category: proj.category, tags: nextTags })
     })
     const payload = await res.json().catch(() => null)
     if (!res.ok || payload?.code !== 0) {
-      feedback.value = { type: 'error', text: payload?.message || '重命名失败，请稍后重试。' }
+      feedback.value = { type: 'error', text: payload?.message || '更新失败，请稍后重试。' }
       return
     }
     proj.title = payload?.data?.title || nextTitle
+    proj.tags = Array.isArray(payload?.data?.tags) ? payload.data.tags : nextTags
     editingId.value = null
-    feedback.value = { type: 'ok', text: '已更新作品标题。' }
+    editingTags.value = ''
+    feedback.value = { type: 'ok', text: '已更新作品信息。' }
   } catch {
-    feedback.value = { type: 'error', text: '网络异常，重命名失败。' }
+    feedback.value = { type: 'error', text: '网络异常，更新失败。' }
   } finally {
     busyId.value = null
   }
@@ -277,6 +299,14 @@ onMounted(async () => {
                 @keyup.enter="saveRename(proj)"
                 @keyup.esc="cancelRename"
               />
+              <input
+                v-model="editingTags"
+                type="text"
+                class="fc-input max-w-md py-1 text-sm"
+                placeholder="标签，用逗号或空格分隔，最多 8 个"
+                @keyup.enter="saveRename(proj)"
+                @keyup.esc="cancelRename"
+              />
               <button
                 type="button"
                 class="fc-btn fc-btn-primary fc-btn-sm"
@@ -293,6 +323,16 @@ onMounted(async () => {
               </NuxtLink>
               <span class="fc-badge" :class="visClass[proj.visibility]">{{ visLabel[proj.visibility] }}</span>
               <span class="fc-badge bg-[#F4F4F4] text-[#606060]">{{ categoryLabel[proj.category] || proj.category }}</span>
+            </div>
+
+            <div v-if="proj.tags?.length" class="mt-1.5 flex flex-wrap items-center gap-1">
+              <span
+                v-for="tag in proj.tags"
+                :key="tag"
+                class="inline-flex items-center rounded-[3px] bg-[#F4F4F4] px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-[#606060]"
+              >
+                #{{ tag }}
+              </span>
             </div>
 
             <div class="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-[#858585]">
@@ -318,7 +358,7 @@ onMounted(async () => {
 
             <NuxtLink :to="`/p/${proj.slug}`" class="fc-btn fc-btn-sm">查看</NuxtLink>
             <NuxtLink :to="`/studio/${proj.id}`" class="fc-btn fc-btn-sm">实验室</NuxtLink>
-            <button type="button" class="fc-btn fc-btn-sm" @click="startRename(proj)">重命名</button>
+            <button type="button" class="fc-btn fc-btn-sm" @click="startRename(proj)">编辑</button>
 
             <template v-if="confirmDeleteId === proj.id">
               <button

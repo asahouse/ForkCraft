@@ -50,6 +50,7 @@ interface PublicProject {
   title: string
   summary: string
   category: string
+  tags?: string[]
   visibility: string
   audit_status?: string
   is_verified?: boolean
@@ -1260,6 +1261,20 @@ useSeoMeta({
               <div class="meta-row">
                 <dt>作品类型</dt>
                 <dd>{{ categoryLabel(project.category) }}</dd>
+              </div>
+              <div v-if="project.tags?.length" class="meta-row">
+                <dt>作品标签</dt>
+                <dd>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span
+                      v-for="tag in project.tags"
+                      :key="tag"
+                      class="inline-flex items-center rounded-[3px] bg-[#F4F4F4] px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-[#606060]"
+                    >
+                      #{{ tag }}
+                    </span>
+                  </div>
+                </dd>
               </div>
               <div class="meta-row">
                 <dt>可见性</dt>

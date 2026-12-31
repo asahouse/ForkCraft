@@ -7,6 +7,7 @@ interface ExploreProject {
   title: string
   summary: string
   category: string
+  tags?: string[]
   cover_image_url?: string
   is_verified?: boolean
   view_count?: number
@@ -409,7 +410,7 @@ const exploreUrl = computed(() => {
   params.set('sort', sortBy.value)
   if (activeCategory.value !== 'all') params.set('category', activeCategory.value)
   if (activeModelQuery.value) params.set('model', activeModelQuery.value)
-  if (activeTag.value) params.set('q', activeTag.value)
+  if (activeTag.value) params.set('tag', activeTag.value)
   return `${prefix}?${params.toString()}`
 })
 
@@ -467,7 +468,8 @@ function itemMatchesTag(item: ExploreProject, keyword: string): boolean {
     item.summary,
     item.excerpt || '',
     item.primary_model || '',
-    ...(item.models || [])
+    ...(item.models || []),
+    ...(item.tags || [])
   ]
     .join(' ')
     .toLowerCase()
@@ -579,6 +581,10 @@ function accentFor(item: ExploreProject): string {
     hash = (hash * 31 + seed.charCodeAt(i)) % 9973
   }
   return palette[hash % palette.length]
+}
+
+function visibleTags(item: ExploreProject): string[] {
+  return (item.tags || []).slice(0, 3)
 }
 
 function hasCover(item: ExploreProject): boolean {
@@ -980,6 +986,16 @@ useSeoMeta({
                 </h2>
                 <p class="line-clamp-2 text-xs leading-relaxed text-[#606060]">{{ item.summary }}</p>
 
+                <div class="flex min-h-[18px] flex-wrap items-center gap-1">
+                  <span
+                    v-for="tag in visibleTags(item)"
+                    :key="tag"
+                    class="inline-flex items-center rounded-[3px] bg-[#F4F4F4] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#606060]"
+                  >
+                    #{{ tag }}
+                  </span>
+                </div>
+
                 <div class="mt-1.5 flex items-center gap-2 text-xs text-[#858585]">
                   <ModelCostBadge :model-name="primaryModel(item)" :cost="primaryCost(item)" />
                   <span class="truncate">{{ authorName(item) }}</span>
@@ -1016,6 +1032,16 @@ useSeoMeta({
                   <p class="fc-excerpt-text line-clamp-4" :class="{ 'fc-excerpt-prompt': isPromptExcerpt(item) }">
                     {{ excerptText(item) }}
                   </p>
+                </div>
+
+                <div class="flex min-h-[18px] flex-wrap items-center gap-1">
+                  <span
+                    v-for="tag in visibleTags(item)"
+                    :key="tag"
+                    class="inline-flex items-center rounded-[3px] bg-[#F4F4F4] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#606060]"
+                  >
+                    #{{ tag }}
+                  </span>
                 </div>
 
                 <div class="flex items-center gap-2 text-xs text-[#858585]">
