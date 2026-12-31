@@ -119,6 +119,25 @@ const closeIcon = ['M6 6l12 12', 'M18 6L6 18']
 
 const drawerOpen = ref(false)
 const sidebarMode = ref<'auto' | 'expanded' | 'collapsed'>('auto')
+const viewportStage = ref<'full' | 'rail' | 'hidden'>('full')
+
+function updateViewportStage() {
+  const baseWidth = window.screen?.availWidth || window.screen?.width || 1440
+  const ratio = baseWidth > 0 ? window.innerWidth / baseWidth : 1
+  const nextStage: 'full' | 'rail' | 'hidden' = ratio < 0.3 ? 'hidden' : ratio < 0.7 ? 'rail' : 'full'
+  if (nextStage !== viewportStage.value) {
+    viewportStage.value = nextStage
+    sidebarMode.value = 'auto'
+    if (nextStage !== 'hidden') drawerOpen.value = false
+  }
+}
+
+const effectiveSidebarState = computed<'full' | 'rail' | 'hidden'>(() => {
+  if (viewportStage.value === 'hidden') return 'hidden'
+  if (sidebarMode.value === 'expanded') return 'full'
+  if (sidebarMode.value === 'collapsed') return 'rail'
+  return viewportStage.value
+})
 
 function openDrawer() {
   drawerOpen.value = true
@@ -137,10 +156,13 @@ function onDrawerKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
+  updateViewportStage()
+  window.addEventListener('resize', updateViewportStage)
   window.addEventListener('keydown', onDrawerKeydown)
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', updateViewportStage)
   window.removeEventListener('keydown', onDrawerKeydown)
 })
 
@@ -658,8 +680,9 @@ useSeoMeta({
     <div
       class="fc-browse-layout"
       :class="{
-        'is-sidebar-expanded': sidebarMode === 'expanded',
-        'is-sidebar-collapsed': sidebarMode === 'collapsed'
+        'stage-full': effectiveSidebarState === 'full',
+        'stage-rail': effectiveSidebarState === 'rail',
+        'stage-hidden': effectiveSidebarState === 'hidden'
       }"
     >
       <aside
@@ -1066,7 +1089,7 @@ useSeoMeta({
     </div>
 
     <button
-      v-if="!drawerOpen"
+      v-if="effectiveSidebarState === 'hidden' && !drawerOpen"
       type="button"
       class="fc-edge-handle"
       title="展开筛选侧栏"
@@ -1358,7 +1381,7 @@ useSeoMeta({
 }
 
 .fc-edge-handle {
-  display: none;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
@@ -1806,56 +1829,34 @@ useSeoMeta({
   background: #ffffff;
 }
 
-@media (min-width: 900px) {
-  .fc-browse-layout.is-sidebar-collapsed .fc-sidebar-full {
-    display: none;
-  }
+.fc-browse-layout.stage-full .fc-sidebar-full {
+  display: flex;
+}
 
-  .fc-browse-layout.is-sidebar-collapsed .fc-side-rail {
-    display: flex;
-  }
+.fc-browse-layout.stage-full .fc-side-rail,
+.fc-browse-layout.stage-rail .fc-sidebar-full,
+.fc-browse-layout.stage-hidden .fc-sidebar-full,
+.fc-browse-layout.stage-hidden .fc-side-rail {
+  display: none;
+}
+
+.fc-browse-layout.stage-rail .fc-side-rail {
+  display: flex;
+}
+
+.fc-browse-layout.stage-hidden .fc-mobile-filter-btn {
+  display: inline-flex;
 }
 
 @media (max-width: 899.98px) {
-  .fc-sidebar-full {
-    display: none;
-  }
-
   .fc-browse-main {
     padding: 16px 16px 40px;
   }
 }
 
-@media (min-width: 640px) and (max-width: 899.98px) {
-  .fc-side-rail {
-    display: flex;
-  }
-
-  .fc-browse-layout.is-sidebar-expanded .fc-side-rail {
-    display: none;
-  }
-
-  .fc-browse-layout.is-sidebar-expanded .fc-sidebar-full {
-    display: flex;
-  }
-}
-
 @media (max-width: 639.98px) {
-  .fc-sidebar-full,
-  .fc-side-rail {
-    display: none;
-  }
-
   .fc-browse-main {
     padding: 14px 12px 36px;
-  }
-
-  .fc-mobile-filter-btn {
-    display: inline-flex;
-  }
-
-  .fc-edge-handle {
-    display: inline-flex;
   }
 }
 
