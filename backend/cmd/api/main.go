@@ -23,6 +23,7 @@ import (
 	"forkcraft/backend/internal/db"
 	"forkcraft/backend/internal/handler"
 	"forkcraft/backend/internal/httpx"
+	"forkcraft/backend/internal/redactor"
 )
 
 // HealthData holds service and dependency probe states.
@@ -65,10 +66,12 @@ func main() {
 
 	authHandler := auth.NewHandler(pool, cfg)
 	importHandler := handler.NewImportHandler(pool)
-	visibilityHandler := handler.NewVisibilityHandler(pool, cfg)
+	moderator := redactor.NewModeratorFromEnv(cfg.ModerationMock)
+	visibilityHandler := handler.NewVisibilityHandlerWithModerator(pool, cfg, moderator)
 	publicHandler := handler.NewPublicHandler(pool, cfg)
 	replayHandler := handler.NewReplayHandler(pool, cfg)
 	optimizeHandler := handler.NewOptimizeHandler(pool, cfg)
+	billingHandler := handler.NewBillingHandler(pool)
 	requireAuth := auth.RequireAuth([]byte(cfg.JWTSecret))
 
 	mux := http.NewServeMux()
@@ -107,6 +110,8 @@ func main() {
 	mux.Handle("POST /api/v1/projects/{id}/replay/stream", requireAuth(http.HandlerFunc(replayHandler.Replay)))
 	mux.Handle("POST /api/v1/projects/{id}/optimize/compress", requireAuth(http.HandlerFunc(optimizeHandler.Compress)))
 	mux.Handle("POST /api/v1/projects/{id}/optimize/judge", requireAuth(http.HandlerFunc(optimizeHandler.Judge)))
+	mux.Handle("POST /api/v1/billing/redeem", requireAuth(http.HandlerFunc(billingHandler.Redeem)))
+	mux.Handle("GET /api/v1/billing/ledger", requireAuth(http.HandlerFunc(billingHandler.Ledger)))
 
 	mux.HandleFunc("GET /api/v1/public/explore", publicHandler.Explore)
 	mux.HandleFunc("GET /api/v1/public/projects/{slug}", publicHandler.ProjectDetail)

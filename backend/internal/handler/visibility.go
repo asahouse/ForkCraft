@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -17,13 +18,54 @@ import (
 
 const maxVisibilityBodyBytes = 4 << 10
 
-type VisibilityHandler struct {
+// VisibilityStore isolates the visibility handler from concrete persistence for testing.
+type VisibilityStore interface {
+	GetProjectForOwner(ctx context.Context, projectID, ownerID string) (*repo.ProjectRecord, error)
+	GetProjectScanTexts(ctx context.Context, projectID string) ([]string, error)
+	UpdateProjectVisibility(ctx context.Context, projectID, visibility string) error
+}
+
+type poolVisibilityStore struct {
 	pool *db.Pool
-	cfg  config.Config
+}
+
+func (s poolVisibilityStore) GetProjectForOwner(ctx context.Context, projectID, ownerID string) (*repo.ProjectRecord, error) {
+	return repo.GetProjectForOwner(ctx, s.pool, projectID, ownerID)
+}
+
+func (s poolVisibilityStore) GetProjectScanTexts(ctx context.Context, projectID string) ([]string, error) {
+	return repo.GetProjectScanTexts(ctx, s.pool, projectID)
+}
+
+func (s poolVisibilityStore) UpdateProjectVisibility(ctx context.Context, projectID, visibility string) error {
+	return repo.UpdateProjectVisibility(ctx, s.pool, projectID, visibility)
+}
+
+type VisibilityHandler struct {
+	store     VisibilityStore
+	moderator redactor.Moderator
 }
 
 func NewVisibilityHandler(pool *db.Pool, cfg config.Config) *VisibilityHandler {
-	return &VisibilityHandler{pool: pool, cfg: cfg}
+	return NewVisibilityHandlerWithModerator(pool, cfg, redactor.NewModeratorFromEnv(cfg.ModerationMock))
+}
+
+func NewVisibilityHandlerWithModerator(pool *db.Pool, cfg config.Config, mod redactor.Moderator) *VisibilityHandler {
+	return NewVisibilityHandlerWithStore(poolVisibilityStore{pool: pool}, cfg, mod)
+}
+
+func NewVisibilityHandlerWithStore(store VisibilityStore, cfg config.Config, mod redactor.Moderator) *VisibilityHandler {
+	if mod == nil {
+		mod = redactor.NewModeratorFromEnv(cfg.ModerationMock)
+	}
+	return &VisibilityHandler{store: store, moderator: mod}
+}
+
+func (h *VisibilityHandler) moderatorOrDefault() redactor.Moderator {
+	if h.moderator != nil {
+		return h.moderator
+	}
+	return redactor.UnconfiguredModerator{}
 }
 
 type visibilityRequest struct {
@@ -65,12 +107,12 @@ func (h *VisibilityHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.pool.Raw() == nil {
+	if h.store == nil {
 		httpx.WriteError(w, http.StatusInternalServerError, httpx.CodeInternal, reqID)
 		return
 	}
 
-	if _, err := repo.GetProjectForOwner(r.Context(), h.pool, projectID, ownerID); err != nil {
+	if _, err := h.store.GetProjectForOwner(r.Context(), projectID, ownerID); err != nil {
 		if errors.Is(err, repo.ErrNotFound) {
 			httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, reqID)
 			return
@@ -80,7 +122,7 @@ func (h *VisibilityHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if visibility != repo.VisibilityPublic {
-		if err := repo.UpdateProjectVisibility(r.Context(), h.pool, projectID, visibility); err != nil {
+		if err := h.store.UpdateProjectVisibility(r.Context(), projectID, visibility); err != nil {
 			httpx.WriteError(w, http.StatusInternalServerError, httpx.CodeInternal, reqID)
 			return
 		}
@@ -91,7 +133,7 @@ func (h *VisibilityHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	texts, err := repo.GetProjectScanTexts(r.Context(), h.pool, projectID)
+	texts, err := h.store.GetProjectScanTexts(r.Context(), projectID)
 	if err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, httpx.CodeInternal, reqID)
 		return
@@ -104,13 +146,28 @@ func (h *VisibilityHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.cfg.ModerationMock {
-		// SPEC-07 replaces this slot with the real content moderation provider.
-		httpx.WriteError(w, http.StatusForbidden, httpx.CodeModerationRejected, reqID)
-		return
+	moderator := h.moderatorOrDefault()
+	for _, text := range texts {
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
+		allowed, reason, modErr := moderator.CheckText(r.Context(), text)
+		if modErr != nil || !allowed {
+			if strings.TrimSpace(reason) == "" {
+				if modErr != nil {
+					reason = redactor.ReasonModerationAPIError
+				} else {
+					reason = "moderation_rejected"
+				}
+			}
+			httpx.WriteErrorWithData(w, http.StatusForbidden, httpx.CodeModerationRejected, reqID,
+				"content rejected by moderation",
+				map[string]any{"reason": reason})
+			return
+		}
 	}
 
-	if err := repo.UpdateProjectVisibility(r.Context(), h.pool, projectID, repo.VisibilityPublic); err != nil {
+	if err := h.store.UpdateProjectVisibility(r.Context(), projectID, repo.VisibilityPublic); err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, httpx.CodeInternal, reqID)
 		return
 	}
