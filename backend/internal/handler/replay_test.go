@@ -87,6 +87,10 @@ func (s *replayStubStore) InsertUserReplayNode(_ context.Context, in repo.UserRe
 	return s.nextIDLocked(), nil
 }
 
+func (s *replayStubStore) GetUserCreditBalance(_ context.Context, _ string) (int, error) {
+	return 200, nil
+}
+
 func (s *replayStubStore) InsertAssistantReplayNode(_ context.Context, in repo.AssistantReplayNode) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -206,6 +206,45 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, reqID, user)
 }
 
+func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
+	reqID := httpx.RequestIDFromContext(r.Context())
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, httpx.CodeUnauthorized, reqID)
+		return
+	}
+
+	rawPool := h.pool.Raw()
+	if rawPool == nil {
+		httpx.WriteError(w, http.StatusInternalServerError, httpx.CodeInternal, reqID)
+		return
+	}
+
+	var user authUser
+	err := rawPool.QueryRow(r.Context(),
+		`SELECT id::text, COALESCE(email, ''), nickname, credit_balance
+		 FROM users WHERE id = $1::uuid`,
+		userID,
+	).Scan(&user.ID, &user.Email, &user.Nickname, &user.CreditBalance)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			ClearTokenCookie(w, h.cfg.IsProduction())
+			httpx.WriteError(w, http.StatusUnauthorized, httpx.CodeUnauthorized, reqID)
+			return
+		}
+		httpx.WriteError(w, http.StatusInternalServerError, httpx.CodeInternal, reqID)
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, reqID, user)
+}
+
+func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
+	reqID := httpx.RequestIDFromContext(r.Context())
+	ClearTokenCookie(w, h.cfg.IsProduction())
+	httpx.WriteJSON(w, http.StatusOK, reqID, map[string]bool{"logged_out": true})
+}
+
 func (h *Handler) issueCookie(w http.ResponseWriter, userID, reqID string) bool {
 	token, err := Sign(h.secret, userID, DefaultTokenTTL, time.Now())
 	if err != nil {

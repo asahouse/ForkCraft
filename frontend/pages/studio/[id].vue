@@ -10,7 +10,7 @@ import type { BattleCardModel } from '~/components/BattleCardExporter.vue'
 
 const route = useRoute()
 const config = useRuntimeConfig()
-const { openAuthModal } = useAuthModal()
+const { authUser, openAuthModal } = useAuthModal()
 useHead({ title: '对比实验室 — ForkCraft 复刻工坊' })
 const byok = useByok()
 
@@ -40,6 +40,7 @@ const upstreamNodes = ref<StudioTreeNode[]>([
 ])
 
 const prunedNodeIds = ref<string[]>([])
+const anchorMode = ref<'full' | 'recent2' | 'fresh'>('full')
 const selectedModelIds = ref<string[]>(['deepseek-v3', 'qwen-max', 'doubao-pro'])
 const billingMode = ref<'credits' | 'byok'>('credits')
 const branchLabel = ref('compare-v1')
@@ -66,6 +67,31 @@ const judgeResult = ref<{
     verdict: string
   }>
 } | null>(null)
+
+const effectivePrunedNodeIds = computed<string[]>(() => {
+  const nodes = upstreamNodes.value
+  if (anchorMode.value === 'fresh') {
+    return nodes.filter((n) => n.role !== 'system').map((n) => n.id)
+  }
+  if (anchorMode.value === 'recent2') {
+    const nonSystem = nodes.filter((n) => n.role !== 'system')
+    const keepIds = new Set(nonSystem.slice(-2).map((n) => n.id))
+    return nonSystem.filter((n) => !keepIds.has(n.id)).map((n) => n.id)
+  }
+  return prunedNodeIds.value
+})
+
+const activeContextStats = computed(() => {
+  const prunedSet = new Set(effectivePrunedNodeIds.value)
+  const kept = upstreamNodes.value.filter((n) => !prunedSet.has(n.id))
+  const contextTokens = kept.reduce((sum, n) => sum + (n.tokens || 0), 0)
+  const promptTokens = estimateTokens(promptText.value)
+  return {
+    keptCount: kept.length,
+    totalCount: upstreamNodes.value.length,
+    totalTokens: contextTokens + promptTokens
+  }
+})
 
 const selectedOptions = computed(() =>
   MODEL_OPTIONS.filter((item) => selectedModelIds.value.includes(item.id))
@@ -209,7 +235,7 @@ async function runCompare() {
     projectId.value,
     {
       parent_node_id: parentNodeId,
-      pruned_node_ids: prunedNodeIds.value,
+      pruned_node_ids: effectivePrunedNodeIds.value,
       branch_label: branchLabel.value.trim() || 'compare-v1',
       user_prompt: prompt,
       billing_mode: billingMode.value,
@@ -268,9 +294,22 @@ async function runCompare() {
         for (const s of slots.value) {
           if (s.status === 'streaming' || s.status === 'queued') s.status = 'done'
         }
-        statusBanner.value = {
-          type: 'info',
-          text: `对比完成：成功 ${data.completed_slots.length} 路，失败 ${data.failed_slots.length} 路，当前余额 ${data.balance_after} 积分。`
+        if (billingMode.value === 'byok') {
+          if (authUser.value && data.balance_after > 0) {
+            authUser.value.credit_balance = data.balance_after
+          }
+          statusBanner.value = {
+            type: 'info',
+            text: `对比完成：成功 ${data.completed_slots.length} 路，失败 ${data.failed_slots.length} 路（走自有密钥，不扣平台积分）。`
+          }
+        } else {
+          if (authUser.value) {
+            authUser.value.credit_balance = data.balance_after
+          }
+          statusBanner.value = {
+            type: 'info',
+            text: `对比完成：成功 ${data.completed_slots.length} 路，失败 ${data.failed_slots.length} 路，当前余额 ${data.balance_after} 积分。`
+          }
         }
       },
       onAbort: () => {
@@ -512,14 +551,45 @@ onMounted(async () => {
             </div>
           </div>
 
+          <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2 text-[11px]">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-semibold text-[#606060]">上下文锚定：</span>
+              <button
+                v-for="mode in [
+                  { id: 'full', label: '承接全文' },
+                  { id: 'recent2', label: '仅保留最近 2 轮' },
+                  { id: 'fresh', label: '从零重放' }
+                ]"
+                :key="mode.id"
+                type="button"
+                class="rounded-[3px] border px-2 py-0.5 transition-colors"
+                :class="anchorMode === mode.id
+                  ? 'border-[#FA5C5C] bg-[#FFF0F0] font-semibold text-[#FA5C5C]'
+                  : 'border-[#DCDCDC] bg-white text-[#606060] hover:bg-[#F4F4F4]'"
+                :disabled="replay.isStreaming.value"
+                @click="anchorMode = mode.id as any"
+              >
+                {{ mode.label }}
+              </button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-[#606060]">
+              <span v-if="billingMode === 'byok'" class="rounded-[3px] bg-[#ECFDF5] px-1.5 py-0.5 font-medium text-[#166534]">
+                走自有密钥，不扣平台积分
+              </span>
+              <span class="fc-num">
+                本轮携带 <strong>{{ activeContextStats.keptCount }}/{{ activeContextStats.totalCount }}</strong> 个历史节点 · 约 <strong>~{{ activeContextStats.totalTokens }}</strong> tokens
+              </span>
+            </div>
+          </div>
+
           <label class="block text-xs font-bold text-[#222222]" for="studio-prompt">
             本轮提示词
           </label>
           <textarea
             id="studio-prompt"
             v-model="promptText"
-            rows="3"
-            class="fc-textarea mt-1.5"
+            rows="4"
+            class="fc-textarea mt-1.5 w-full"
             placeholder="输入要让多个模型同时对比执行的提示词..."
             :disabled="replay.isStreaming.value"
           ></textarea>

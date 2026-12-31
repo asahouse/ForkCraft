@@ -26,7 +26,7 @@ function isPruned(id: string): boolean {
 
 function roleLabel(role: string): string {
   if (role === 'assistant') return '模型'
-  if (role === 'system') return '系统'
+  if (role === 'system') return 'System Prompt'
   return '用户'
 }
 
@@ -113,10 +113,10 @@ function restoreAll() {
               </span>
               <span class="text-[10.5px] text-[#A3A3A3]">第 {{ index + 1 }} 轮</span>
               <span
-                v-if="node.branch_label && node.branch_label !== 'main'"
+                v-if="node.branch_label"
                 class="fc-badge fc-num bg-[#F4F4F4] px-1.5 text-[10px] text-[#858585]"
               >
-                {{ node.branch_label }}
+                {{ node.branch_label.includes('对话分支') ? node.branch_label : `${node.branch_label}对话分支` }}
               </span>
             </span>
             <span class="fc-num text-[11px] text-[#858585]">≈ {{ node.tokens }} Token</span>

@@ -62,6 +62,19 @@ func SetTokenCookie(w http.ResponseWriter, token string, maxAgeSeconds int, secu
 	})
 }
 
+func ClearTokenCookie(w http.ResponseWriter, secure bool) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     CookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		Expires:  time.Unix(0, 0),
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
 func isUUID(s string) bool {
 	if len(s) != 36 {
 		return false

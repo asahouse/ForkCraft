@@ -1,0 +1,347 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useAuthModal } from '~/composables/useAuth'
+
+useHead({ title: '我的作品 — ForkCraft 复刻工坊' })
+
+interface MyProject {
+  id: string
+  slug: string
+  title: string
+  category: string
+  visibility: 'private' | 'unlisted' | 'public'
+  source_platform: string
+  node_count: number
+  artifact_count: number
+  updated_at: string
+}
+
+const config = useRuntimeConfig()
+const { authUser, authLoaded, openAuthModal, fetchMe } = useAuthModal()
+const apiBase = computed(() => String(config.public.apiBase || '/api'))
+
+const filterVis = ref<'all' | 'public' | 'unlisted' | 'private'>('all')
+const items = ref<MyProject[]>([])
+const loading = ref(false)
+const feedback = ref<{ type: 'ok' | 'error'; text: string } | null>(null)
+
+const editingId = ref<string | null>(null)
+const editingTitle = ref('')
+const confirmDeleteId = ref<string | null>(null)
+const busyId = ref<string | null>(null)
+
+const categoryLabel: Record<string, string> = {
+  html_app: '交互应用',
+  doc_report: '文稿研报',
+  image_gallery: '图集作品'
+}
+
+const visLabel: Record<string, string> = {
+  public: '公开',
+  unlisted: '仅链接',
+  private: '私密草稿'
+}
+
+const visClass: Record<string, string> = {
+  public: 'bg-[#ECFDF5] text-[#166534]',
+  unlisted: 'bg-[#EFF6FF] text-[#1D4ED8]',
+  private: 'bg-[#F4F4F4] text-[#606060]'
+}
+
+async function loadProjects() {
+  if (!authUser.value) {
+    items.value = []
+    return
+  }
+  loading.value = true
+  feedback.value = null
+  try {
+    const query = filterVis.value === 'all' ? '' : `?visibility=${filterVis.value}`
+    const res = await fetch(`${apiBase.value}/v1/projects${query}`, { credentials: 'include' })
+    const payload = await res.json().catch(() => null)
+    if (res.status === 401 || payload?.code === 40101) {
+      openAuthModal()
+      return
+    }
+    if (!res.ok || payload?.code !== 0) {
+      feedback.value = { type: 'error', text: payload?.message || '读取作品列表失败，请稍后重试。' }
+      return
+    }
+    items.value = Array.isArray(payload?.data?.items) ? payload.data.items : []
+  } catch {
+    feedback.value = { type: 'error', text: '网络异常，暂无法读取作品列表。' }
+  } finally {
+    loading.value = false
+  }
+}
+
+function startRename(proj: MyProject) {
+  editingId.value = proj.id
+  editingTitle.value = proj.title
+  feedback.value = null
+}
+
+function cancelRename() {
+  editingId.value = null
+  editingTitle.value = ''
+}
+
+async function saveRename(proj: MyProject) {
+  const nextTitle = editingTitle.value.trim()
+  if (!nextTitle) {
+    feedback.value = { type: 'error', text: '作品标题不能为空。' }
+    return
+  }
+  busyId.value = proj.id
+  feedback.value = null
+  try {
+    const res = await fetch(`${apiBase.value}/v1/projects/${encodeURIComponent(proj.id)}`, {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: nextTitle, category: proj.category })
+    })
+    const payload = await res.json().catch(() => null)
+    if (!res.ok || payload?.code !== 0) {
+      feedback.value = { type: 'error', text: payload?.message || '重命名失败，请稍后重试。' }
+      return
+    }
+    proj.title = payload?.data?.title || nextTitle
+    editingId.value = null
+    feedback.value = { type: 'ok', text: '已更新作品标题。' }
+  } catch {
+    feedback.value = { type: 'error', text: '网络异常，重命名失败。' }
+  } finally {
+    busyId.value = null
+  }
+}
+
+async function changeVisibility(proj: MyProject, nextVis: string) {
+  if (nextVis === proj.visibility) return
+  busyId.value = proj.id
+  feedback.value = null
+  try {
+    const res = await fetch(`${apiBase.value}/v1/projects/${encodeURIComponent(proj.id)}/visibility`, {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visibility: nextVis })
+    })
+    const payload = await res.json().catch(() => null)
+    if (!res.ok || payload?.code !== 0) {
+      if (payload?.code === 40002) {
+        feedback.value = {
+          type: 'error',
+          text: `无法公开「${proj.title}」：检测到未脱敏的高危密钥（错误码 40002），请先脱敏后再发布。`
+        }
+      } else {
+        feedback.value = { type: 'error', text: payload?.message || '可见性更新失败。' }
+      }
+      return
+    }
+    proj.visibility = nextVis as MyProject['visibility']
+    feedback.value = { type: 'ok', text: `「${proj.title}」已切换为${visLabel[nextVis] || nextVis}。` }
+    if (filterVis.value !== 'all' && filterVis.value !== nextVis) {
+      items.value = items.value.filter((item) => item.id !== proj.id)
+    }
+  } catch {
+    feedback.value = { type: 'error', text: '网络异常，切换可见性失败。' }
+  } finally {
+    busyId.value = null
+  }
+}
+
+async function deleteProject(proj: MyProject) {
+  busyId.value = proj.id
+  feedback.value = null
+  try {
+    const res = await fetch(`${apiBase.value}/v1/projects/${encodeURIComponent(proj.id)}`, {
+      method: 'DELETE',
+      credentials: 'include'
+    })
+    const payload = await res.json().catch(() => null)
+    if (!res.ok || payload?.code !== 0) {
+      feedback.value = { type: 'error', text: payload?.message || '删除失败，请稍后重试。' }
+      return
+    }
+    items.value = items.value.filter((item) => item.id !== proj.id)
+    confirmDeleteId.value = null
+    feedback.value = { type: 'ok', text: `已删除「${proj.title}」。` }
+  } catch {
+    feedback.value = { type: 'error', text: '网络异常，删除失败。' }
+  } finally {
+    busyId.value = null
+  }
+}
+
+function formatDate(raw: string): string {
+  if (!raw) return ''
+  const d = new Date(raw)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+watch(filterVis, () => {
+  void loadProjects()
+})
+
+watch(authUser, (val) => {
+  if (val) void loadProjects()
+  else items.value = []
+})
+
+onMounted(async () => {
+  if (!authLoaded.value) {
+    await fetchMe(apiBase.value)
+  }
+  await loadProjects()
+})
+</script>
+
+<template>
+  <div class="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+    <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-xl font-black text-[#222222]">我的作品</h1>
+        <p class="mt-1 text-xs text-[#606060]">管理你导入的公开作品、仅链接可见页面与私密草稿。</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <NuxtLink to="/settings" class="fc-btn fc-btn-secondary fc-btn-sm">账号与密钥</NuxtLink>
+        <NuxtLink to="/import" class="fc-btn fc-btn-primary fc-btn-sm">上传新作品</NuxtLink>
+      </div>
+    </div>
+
+    <div
+      v-if="authLoaded && !authUser"
+      class="fc-card p-8 text-center"
+    >
+      <p class="text-sm font-semibold text-[#222222]">登录后即可查看和管理你的全部作品</p>
+      <p class="mt-1 text-xs text-[#606060]">默认私密保存，公开前可随时检查与编辑。</p>
+      <button type="button" class="fc-btn fc-btn-primary mt-4 px-4 py-2 text-xs" @click="openAuthModal">
+        立即登录 / 注册
+      </button>
+    </div>
+
+    <template v-else>
+      <div class="mb-4 flex flex-wrap items-center gap-1.5">
+        <button
+          v-for="tab in [
+            { id: 'all', label: '全部' },
+            { id: 'public', label: '公开' },
+            { id: 'unlisted', label: '仅链接' },
+            { id: 'private', label: '私密草稿' }
+          ]"
+          :key="tab.id"
+          type="button"
+          class="fc-btn fc-btn-sm"
+          :class="filterVis === tab.id ? '!border-[#222222] !bg-[#222222] !text-white' : ''"
+          @click="filterVis = tab.id as any"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
+
+      <div
+        v-if="feedback"
+        class="mb-4 rounded-[3px] border px-3.5 py-2.5 text-xs"
+        :class="feedback.type === 'ok'
+          ? 'border-[#BBF7D0] bg-[#ECFDF5] text-[#166534]'
+          : 'border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]'"
+        role="status"
+      >
+        {{ feedback.text }}
+      </div>
+
+      <div v-if="loading" class="fc-card p-8 text-center text-xs text-[#858585]">
+        正在加载作品列表…
+      </div>
+
+      <div v-else-if="items.length === 0" class="fc-card p-8 text-center">
+        <p class="text-sm text-[#606060]">当前筛选下还没有作品</p>
+        <NuxtLink to="/import" class="fc-btn fc-btn-primary mt-3 px-4 py-1.5 text-xs">去上传第一份作品</NuxtLink>
+      </div>
+
+      <div v-else class="space-y-2.5">
+        <article
+          v-for="proj in items"
+          :key="proj.id"
+          class="fc-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div class="min-w-0 flex-1">
+            <div v-if="editingId === proj.id" class="flex flex-wrap items-center gap-2">
+              <input
+                v-model="editingTitle"
+                type="text"
+                class="fc-input max-w-md py-1 text-sm"
+                maxlength="200"
+                @keyup.enter="saveRename(proj)"
+                @keyup.esc="cancelRename"
+              />
+              <button
+                type="button"
+                class="fc-btn fc-btn-primary fc-btn-sm"
+                :disabled="busyId === proj.id"
+                @click="saveRename(proj)"
+              >
+                保存
+              </button>
+              <button type="button" class="fc-btn fc-btn-sm" @click="cancelRename">取消</button>
+            </div>
+            <div v-else class="flex flex-wrap items-center gap-2">
+              <NuxtLink :to="`/p/${proj.slug}`" class="truncate text-sm font-bold text-[#222222] hover:text-[#FA5C5C]">
+                {{ proj.title }}
+              </NuxtLink>
+              <span class="fc-badge" :class="visClass[proj.visibility]">{{ visLabel[proj.visibility] }}</span>
+              <span class="fc-badge bg-[#F4F4F4] text-[#606060]">{{ categoryLabel[proj.category] || proj.category }}</span>
+            </div>
+
+            <div class="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-[#858585]">
+              <span>来源：{{ proj.source_platform }}</span>
+              <span class="fc-num">{{ proj.node_count }} 个节点</span>
+              <span class="fc-num">{{ proj.artifact_count }} 个产物</span>
+              <span class="fc-num">更新于 {{ formatDate(proj.updated_at) }}</span>
+            </div>
+          </div>
+
+          <div class="flex shrink-0 flex-wrap items-center gap-1.5">
+            <select
+              :value="proj.visibility"
+              class="fc-select !w-auto !py-1 text-xs"
+              :disabled="busyId === proj.id"
+              aria-label="切换可见性"
+              @change="changeVisibility(proj, ($event.target as HTMLSelectElement).value)"
+            >
+              <option value="private">私密草稿</option>
+              <option value="unlisted">仅链接可见</option>
+              <option value="public">公开展示</option>
+            </select>
+
+            <NuxtLink :to="`/p/${proj.slug}`" class="fc-btn fc-btn-sm">查看</NuxtLink>
+            <NuxtLink :to="`/studio/${proj.id}`" class="fc-btn fc-btn-sm">实验室</NuxtLink>
+            <button type="button" class="fc-btn fc-btn-sm" @click="startRename(proj)">重命名</button>
+
+            <template v-if="confirmDeleteId === proj.id">
+              <button
+                type="button"
+                class="fc-btn fc-btn-sm !border-[#DC2626] !bg-[#DC2626] !text-white"
+                :disabled="busyId === proj.id"
+                @click="deleteProject(proj)"
+              >
+                确认删除
+              </button>
+              <button type="button" class="fc-btn fc-btn-sm" @click="confirmDeleteId = null">取消</button>
+            </template>
+            <button
+              v-else
+              type="button"
+              class="fc-btn fc-btn-sm !text-[#DC2626] hover:!border-[#FECACA] hover:!bg-[#FEF2F2]"
+              @click="confirmDeleteId = proj.id"
+            >
+              删除
+            </button>
+          </div>
+        </article>
+      </div>
+    </template>
+  </div>
+</template>

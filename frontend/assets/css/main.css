@@ -112,6 +112,61 @@ select.fc-input {
   cursor: pointer;
 }
 
+.fc-textarea {
+  display: block;
+  width: 100%;
+  min-height: 96px;
+  resize: vertical;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #222222;
+  background: #ffffff;
+  border: 1px solid #d4d4d4;
+  border-radius: 3px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.fc-textarea::placeholder {
+  color: #A3A3A3;
+}
+
+.fc-textarea:focus {
+  border-color: #fa5c5c;
+  box-shadow: 0 0 0 2px rgba(250, 92, 92, 0.15);
+}
+
+.fc-textarea:disabled {
+  background: #F5F5F5;
+  color: #999999;
+  cursor: not-allowed;
+}
+
+.fc-select {
+  border: 1px solid #d4d4d4;
+  border-radius: 3px;
+  background: #ffffff;
+  color: #222222;
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.fc-select:focus {
+  border-color: #fa5c5c;
+  box-shadow: 0 0 0 2px rgba(250, 92, 92, 0.15);
+}
+
+.fc-select:disabled {
+  background: #F5F5F5;
+  color: #999999;
+  cursor: not-allowed;
+}
+
 .fc-btn {
   display: inline-flex;
   align-items: center;
@@ -126,6 +181,13 @@ select.fc-input {
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.fc-btn-sm {
+  gap: 4px;
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .fc-btn:focus-visible,
@@ -231,4 +293,40 @@ button:focus-visible {
     opacity: 1;
     transform: none;
   }
+}
+
+.fc-browse {
+  min-height: calc(100vh - 50px);
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.fc-sandbox {
+  overflow: hidden;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.fc-markdown {
+  color: #333333;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.fc-markdown img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+}
+
+.fc-markdown a {
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.fc-model-cost {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  font-variant-numeric: tabular-nums;
 }

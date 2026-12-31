@@ -41,6 +41,7 @@ type ReplayStore interface {
 	InsertUserReplayNode(ctx context.Context, in repo.UserReplayNode) (string, error)
 	InsertAssistantReplayNode(ctx context.Context, in repo.AssistantReplayNode) (string, error)
 	InsertArtifact(ctx context.Context, projectID, artifactType, title, sourceCode string) (string, error)
+	GetUserCreditBalance(ctx context.Context, userID string) (int, error)
 }
 
 type poolReplayStore struct {
@@ -65,6 +66,10 @@ func (s poolReplayStore) InsertAssistantReplayNode(ctx context.Context, in repo.
 
 func (s poolReplayStore) InsertArtifact(ctx context.Context, projectID, artifactType, title, sourceCode string) (string, error) {
 	return repo.InsertArtifact(ctx, s.pool, projectID, artifactType, title, sourceCode)
+}
+
+func (s poolReplayStore) GetUserCreditBalance(ctx context.Context, userID string) (int, error) {
+	return repo.GetUserCreditBalance(ctx, s.pool, userID)
 }
 
 type ReplayHandler struct {
@@ -319,8 +324,13 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 	}
 	mu.Unlock()
 
+	balanceAfter, balErr := h.store.GetUserCreditBalance(r.Context(), ownerID)
+	if balErr != nil {
+		balanceAfter = 0
+	}
+
 	emitFrame("all_done", allDonePayload{
-		BalanceAfter:   0,
+		BalanceAfter:   balanceAfter,
 		CompletedSlots: completedSlots,
 		FailedSlots:    failedSlots,
 	})

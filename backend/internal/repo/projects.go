@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -170,4 +172,149 @@ func UpdateProjectVisibility(ctx context.Context, pool *db.Pool, projectID, visi
 func isInvalidTextRepresentation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "22P02"
+}
+
+type MyProjectItem struct {
+	ID             string    `json:"id"`
+	Slug           string    `json:"slug"`
+	Title          string    `json:"title"`
+	Category       string    `json:"category"`
+	Visibility     string    `json:"visibility"`
+	SourcePlatform string    `json:"source_platform"`
+	NodeCount      int       `json:"node_count"`
+	ArtifactCount  int       `json:"artifact_count"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+func ListProjectsByOwner(ctx context.Context, pool *db.Pool, ownerID, visibility string) ([]MyProjectItem, error) {
+	raw := pool.Raw()
+	if raw == nil {
+		return nil, db.ErrNotConfigured
+	}
+
+	vis := strings.TrimSpace(visibility)
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	baseQuery := `
+		SELECT p.id::text, p.slug, p.title, p.category, p.visibility,
+		       COALESCE((SELECT n.model_name FROM conversation_nodes n WHERE n.project_id = p.id AND n.model_name IS NOT NULL AND n.model_name <> '' ORDER BY n.created_at DESC LIMIT 1), '手动导入') AS source_platform,
+		       COALESCE((SELECT COUNT(*) FROM conversation_nodes n WHERE n.project_id = p.id), 0) AS node_count,
+		       COALESCE((SELECT COUNT(*) FROM artifacts a WHERE a.project_id = p.id), 0) AS artifact_count,
+		       p.updated_at, p.created_at
+		FROM projects p
+		WHERE p.owner_id = $1::uuid`
+	if vis == VisibilityPrivate || vis == VisibilityUnlisted || vis == VisibilityPublic {
+		rows, err = raw.Query(ctx, baseQuery+` AND p.visibility = $2 ORDER BY p.updated_at DESC`, ownerID, vis)
+	} else {
+		rows, err = raw.Query(ctx, baseQuery+` ORDER BY p.updated_at DESC`, ownerID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]MyProjectItem, 0)
+	for rows.Next() {
+		var item MyProjectItem
+		if err := rows.Scan(
+			&item.ID, &item.Slug, &item.Title, &item.Category, &item.Visibility,
+			&item.SourcePlatform, &item.NodeCount, &item.ArtifactCount, &item.UpdatedAt, &item.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func UpdateProjectMeta(ctx context.Context, pool *db.Pool, projectID, ownerID, title, category string) (*MyProjectItem, error) {
+	raw := pool.Raw()
+	if raw == nil {
+		return nil, db.ErrNotConfigured
+	}
+	cleanTitle := strings.TrimSpace(title)
+	if cleanTitle == "" || utf8.RuneCountInString(cleanTitle) > 200 {
+		return nil, errors.New("title must be between 1 and 200 characters")
+	}
+	cleanCat := strings.TrimSpace(category)
+	if cleanCat != "" && cleanCat != "html_app" && cleanCat != "doc_report" && cleanCat != "image_gallery" {
+		return nil, errors.New("invalid category")
+	}
+
+	var item MyProjectItem
+	var err error
+	if cleanCat == "" {
+		err = raw.QueryRow(ctx,
+			`UPDATE projects
+			 SET title = $1, updated_at = NOW()
+			 WHERE id = $2::uuid AND owner_id = $3::uuid
+			 RETURNING id::text, slug, title, category, visibility,
+			           COALESCE((SELECT n.model_name FROM conversation_nodes n WHERE n.project_id = projects.id AND n.model_name IS NOT NULL AND n.model_name <> '' ORDER BY n.created_at DESC LIMIT 1), '手动导入'),
+			           COALESCE((SELECT COUNT(*) FROM conversation_nodes n WHERE n.project_id = projects.id), 0),
+			           COALESCE((SELECT COUNT(*) FROM artifacts a WHERE a.project_id = projects.id), 0),
+			           updated_at, created_at`,
+			cleanTitle, projectID, ownerID,
+		).Scan(&item.ID, &item.Slug, &item.Title, &item.Category, &item.Visibility,
+			&item.SourcePlatform, &item.NodeCount, &item.ArtifactCount, &item.UpdatedAt, &item.CreatedAt)
+	} else {
+		err = raw.QueryRow(ctx,
+			`UPDATE projects
+			 SET title = $1, category = $2, updated_at = NOW()
+			 WHERE id = $3::uuid AND owner_id = $4::uuid
+			 RETURNING id::text, slug, title, category, visibility,
+			           COALESCE((SELECT n.model_name FROM conversation_nodes n WHERE n.project_id = projects.id AND n.model_name IS NOT NULL AND n.model_name <> '' ORDER BY n.created_at DESC LIMIT 1), '手动导入'),
+			           COALESCE((SELECT COUNT(*) FROM conversation_nodes n WHERE n.project_id = projects.id), 0),
+			           COALESCE((SELECT COUNT(*) FROM artifacts a WHERE a.project_id = projects.id), 0),
+			           updated_at, created_at`,
+			cleanTitle, cleanCat, projectID, ownerID,
+		).Scan(&item.ID, &item.Slug, &item.Title, &item.Category, &item.Visibility,
+			&item.SourcePlatform, &item.NodeCount, &item.ArtifactCount, &item.UpdatedAt, &item.CreatedAt)
+	}
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || isInvalidTextRepresentation(err) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &item, nil
+}
+
+func DeleteProjectForOwner(ctx context.Context, pool *db.Pool, projectID, ownerID string) (bool, error) {
+	raw := pool.Raw()
+	if raw == nil {
+		return false, db.ErrNotConfigured
+	}
+	tag, err := raw.Exec(ctx,
+		`DELETE FROM projects WHERE id = $1::uuid AND owner_id = $2::uuid`,
+		projectID, ownerID,
+	)
+	if err != nil {
+		if isInvalidTextRepresentation(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func GetUserCreditBalance(ctx context.Context, pool *db.Pool, userID string) (int, error) {
+	raw := pool.Raw()
+	if raw == nil {
+		return 0, db.ErrNotConfigured
+	}
+	var bal int
+	err := raw.QueryRow(ctx, `SELECT credit_balance FROM users WHERE id = $1::uuid`, userID).Scan(&bal)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || isInvalidTextRepresentation(err) {
+			return 0, ErrNotFound
+		}
+		return 0, err
+	}
+	return bal, nil
 }

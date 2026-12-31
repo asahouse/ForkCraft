@@ -348,8 +348,39 @@ if (import.meta.server && requestEvent && isNotFound.value) {
 const timelineNodes = computed<PublicProjectNode[]>(() => {
   const p = project.value
   if (!p) return []
-  if (p.conversation_nodes?.length) return p.conversation_nodes
-  return p.nodes || []
+  const raw = p.conversation_nodes?.length ? p.conversation_nodes : p.nodes || []
+  if (raw.length <= 1) return raw
+
+  const idSet = new Set(raw.map((n) => n.id))
+  const childrenMap = new Map<string, PublicProjectNode[]>()
+  const roots: PublicProjectNode[] = []
+
+  for (const node of raw) {
+    const pid = node.parent_id
+    if (!pid || !idSet.has(pid)) {
+      roots.push(node)
+    } else {
+      const list = childrenMap.get(pid) || []
+      list.push(node)
+      childrenMap.set(pid, list)
+    }
+  }
+
+  const ordered: PublicProjectNode[] = []
+  const visited = new Set<string>()
+  const visit = (node: PublicProjectNode) => {
+    if (visited.has(node.id)) return
+    visited.add(node.id)
+    ordered.push(node)
+    const kids = childrenMap.get(node.id)
+    if (kids) {
+      for (const kid of kids) visit(kid)
+    }
+  }
+
+  for (const root of roots) visit(root)
+  for (const node of raw) visit(node)
+  return ordered
 })
 
 const allArtifacts = computed<PublicArtifact[]>(() => project.value?.artifacts || [])
@@ -401,9 +432,6 @@ function pickInitialArtifactId(p: PublicProject | null): string {
         if (playable.length) return playable
         return [...(p.artifacts || [])].sort((a, b) => artifactSortValue(a) - artifactSortValue(b))
       })()
-  if (p.default_artifact_id && list.some((artifact) => artifact.id === p.default_artifact_id)) {
-    return p.default_artifact_id
-  }
   if (list.length) return list[list.length - 1].id
   return p.default_artifact_id || ''
 }
@@ -505,6 +533,17 @@ function selectArtifact(artifactId?: string) {
   activeArtifactId.value = artifactId
 }
 
+function toggleNodeArtifact(artifactId?: string) {
+  if (!artifactId) return
+  if (!allArtifacts.value.some((artifact) => artifact.id === artifactId)) return
+  if (activeArtifactId.value === artifactId) {
+    const latestId = pickInitialArtifactId(project.value)
+    activeArtifactId.value = latestId && latestId !== artifactId ? latestId : ''
+    return
+  }
+  activeArtifactId.value = artifactId
+}
+
 function nodeCanShowArtifact(node: PublicProjectNode): boolean {
   if (!node.artifact_id) return false
   return allArtifacts.value.some((artifact) => artifact.id === node.artifact_id)
@@ -517,6 +556,119 @@ function isActiveNodeArtifact(node: PublicProjectNode): boolean {
 const totalTokens = computed(() =>
   timelineNodes.value.reduce((sum, node) => sum + (node.token_in || 0) + (node.token_out || 0), 0)
 )
+
+const totalCostCNY = computed(() =>
+  timelineNodes.value.reduce((sum, node) => sum + Number(node.est_cost_cny || 0), 0)
+)
+
+interface RichContentInfo {
+  kind: 'html' | 'markdown'
+  title: string
+  content: string
+  introText: string
+  sandboxUrl: string
+  lines: number
+  chars: number
+}
+
+const roModal = ref<{
+  open: boolean
+  mode: 'html' | 'markdown'
+  title: string
+  content: string
+  sandboxUrl: string
+}>({
+  open: false,
+  mode: 'html',
+  title: '',
+  content: '',
+  sandboxUrl: ''
+})
+
+function findLinkedArtifact(node: PublicProjectNode): PublicArtifact | null {
+  if (!node.artifact_id) return null
+  return allArtifacts.value.find((a) => a.id === node.artifact_id) || null
+}
+
+function detectNodeRichContent(node: PublicProjectNode): RichContentInfo | null {
+  if (node.role !== 'assistant') return null
+  const raw = node.content || ''
+  const linked = findLinkedArtifact(node)
+  const linkedType = (linked?.artifact_type || '').toLowerCase()
+
+  const hasHtmlFence = /```html\b/i.test(raw)
+  const hasHtmlDoc = /<!doctype\s+html|<html[\s>]/i.test(raw)
+
+  if (linkedType === 'html' || linkedType === 'svg' || hasHtmlFence || hasHtmlDoc) {
+    let fullHtml = linked?.source_code || ''
+    let introText = ''
+    if (hasHtmlFence) {
+      const idx = raw.search(/```html\b/i)
+      introText = raw.slice(0, idx).trim()
+      if (!fullHtml) {
+        const m = raw.match(/```html\s*([\s\S]*?)```/i)
+        fullHtml = m ? m[1].trim() : raw.slice(idx).replace(/^```html\s*/i, '').trim()
+      }
+    } else if (hasHtmlDoc) {
+      const idx = raw.search(/<!doctype\s+html|<html[\s>]/i)
+      introText = raw.slice(0, idx).trim()
+      if (!fullHtml) fullHtml = raw.slice(idx).trim()
+    } else {
+      introText = raw.trim()
+    }
+    if (!fullHtml) fullHtml = raw
+    return {
+      kind: 'html',
+      title: linked?.title || 'HTML 产物源码',
+      content: fullHtml,
+      introText,
+      sandboxUrl: linked?.sandbox_url || '',
+      lines: fullHtml.split(/\r?\n/).length,
+      chars: fullHtml.length
+    }
+  }
+
+  const hasMdHeading = /^#{1,3}\s+\S/m.test(raw)
+  const hasMdTable = /\n\|.+\|\n\|[\s:-]+\|/.test(raw)
+
+  if (linkedType === 'markdown' || linkedType === 'mermaid' || hasMdHeading || hasMdTable) {
+    const fullMd = linked?.source_code || raw
+    let introText = ''
+    const firstHeadingIdx = raw.search(/^#{1,3}\s+\S/m)
+    if (firstHeadingIdx > 0) {
+      introText = raw.slice(0, firstHeadingIdx).trim()
+    } else if (linked?.source_code && raw.length <= 240) {
+      introText = raw.trim()
+    } else if (firstHeadingIdx === -1 && linked?.source_code) {
+      introText = raw.trim()
+    }
+    return {
+      kind: 'markdown',
+      title: linked?.title || 'Markdown 文档',
+      content: fullMd,
+      introText,
+      sandboxUrl: '',
+      lines: fullMd.split(/\r?\n/).length,
+      chars: fullMd.length
+    }
+  }
+
+  return null
+}
+
+function openRichContent(info: RichContentInfo) {
+  roModal.value = {
+    open: true,
+    mode: info.kind,
+    title: info.title,
+    content: info.content,
+    sandboxUrl: info.sandboxUrl
+  }
+}
+
+function closeRichModal() {
+  roModal.value.open = false
+}
 
 function nodeTokenTotal(node: PublicProjectNode): number {
   return (node.token_in || 0) + (node.token_out || 0)
@@ -742,6 +894,61 @@ async function copyReportLink() {
   }
 }
 
+const stageRef = ref<HTMLElement | null>(null)
+const isStageFullscreen = ref(false)
+const copiedPromptNodeId = ref('')
+let promptCopyTimer: ReturnType<typeof setTimeout> | null = null
+
+function syncStageFullscreen() {
+  if (typeof document === 'undefined') return
+  isStageFullscreen.value = Boolean(stageRef.value && document.fullscreenElement === stageRef.value)
+}
+
+async function toggleStageFullscreen() {
+  if (typeof document === 'undefined') return
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen()
+      return
+    }
+    const stage = stageRef.value
+    if (!stage || typeof stage.requestFullscreen !== 'function') return
+    await stage.requestFullscreen()
+  } catch {
+    syncStageFullscreen()
+  }
+}
+
+async function copyPrompt(node: PublicProjectNode) {
+  if (typeof navigator === 'undefined' || !navigator.clipboard) return
+  try {
+    await navigator.clipboard.writeText(node.content || '')
+    copiedPromptNodeId.value = node.id
+    if (promptCopyTimer) clearTimeout(promptCopyTimer)
+    promptCopyTimer = setTimeout(() => {
+      if (copiedPromptNodeId.value === node.id) copiedPromptNodeId.value = ''
+      promptCopyTimer = null
+    }, 1800)
+  } catch {
+    copiedPromptNodeId.value = ''
+  }
+}
+
+onMounted(() => {
+  if (typeof document === 'undefined') return
+  document.addEventListener('fullscreenchange', syncStageFullscreen)
+})
+
+onBeforeUnmount(() => {
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('fullscreenchange', syncStageFullscreen)
+  }
+  if (promptCopyTimer) {
+    clearTimeout(promptCopyTimer)
+    promptCopyTimer = null
+  }
+})
+
 const defaultOgImage = new URL('/covers/solar-system.svg', requestUrl.origin).toString()
 const seoTitle = computed(() => (project.value ? `${project.value.title} — ForkCraft 作品展示` : '作品未找到 — ForkCraft'))
 const seoDescription = computed(
@@ -813,10 +1020,21 @@ useSeoMeta({
           >
             示例内容
           </span>
+          <template v-if="activeArtifactMode === 'sandbox'">
+            <span class="fc-badge border border-[#E2E2E2] bg-[#F7F7F7] text-[#606060]">沙箱隔离</span>
+            <button
+              type="button"
+              class="fc-btn fc-btn-secondary fc-btn-sm"
+              :aria-pressed="isStageFullscreen"
+              @click="toggleStageFullscreen"
+            >
+              {{ isStageFullscreen ? '退出全屏' : '全屏预览' }}
+            </button>
+          </template>
         </div>
       </div>
 
-      <div class="detail-stage">
+      <div ref="stageRef" class="detail-stage">
         <SandboxFrame
           v-if="activeArtifactMode === 'sandbox'"
           :src="activeSandboxSrc"
@@ -902,7 +1120,7 @@ useSeoMeta({
               </NuxtLink>
               <span class="inline-flex items-center gap-1.5 text-xs text-[#858585]">
                 <span>主实测模型</span>
-                <ModelCostBadge :model-name="primaryModelName" :show-cost="false" size="md" />
+                <ModelCostBadge :model-name="primaryModelName" :cost="totalCostCNY" size="md" />
               </span>
             </div>
           </section>
@@ -932,12 +1150,16 @@ useSeoMeta({
                       :class="
                         node.role === 'user'
                           ? 'border border-[#E2E2E2] bg-[#F7F7F7] text-[#606060]'
-                          : 'bg-[#FA5C5C] text-white'
+                          : node.role === 'system'
+                            ? 'border border-[#D5DCE6] bg-[#F1F5F9] text-[#475569]'
+                            : 'bg-[#FA5C5C] text-white'
                       "
                     >
-                      {{ node.role === 'user' ? '我' : node.role === 'assistant' ? '模型回复' : '系统' }}
+                      {{ node.role === 'user' ? '我' : node.role === 'assistant' ? '模型回复' : 'System Prompt' }}
                     </span>
-                    <span v-if="node.branch_label" class="text-[11px] text-[#858585]">{{ node.branch_label }}</span>
+                    <span v-if="node.branch_label" class="text-[11px] text-[#858585]">
+                      {{ node.branch_label.includes('对话分支') ? node.branch_label : `${node.branch_label}对话分支` }}
+                    </span>
                   </div>
                   <div class="flex items-center gap-1.5">
                     <ModelCostBadge
@@ -946,10 +1168,43 @@ useSeoMeta({
                       :cost="node.est_cost_cny"
                     />
                     <span v-else-if="node.role === 'assistant'" class="text-[11px] text-[#858585]">AI 助手</span>
+                    <button
+                      v-if="node.role === 'user' || node.role === 'system'"
+                      type="button"
+                      class="fc-btn fc-btn-secondary fc-btn-sm"
+                      @click="copyPrompt(node)"
+                    >
+                      {{ copiedPromptNodeId === node.id ? '已复制' : '复制提示词' }}
+                    </button>
                   </div>
                 </header>
 
-                <p class="turn-content">{{ node.content }}</p>
+                <template v-if="detectNodeRichContent(node)">
+                  <p v-if="detectNodeRichContent(node)!.introText" class="turn-content">
+                    {{ detectNodeRichContent(node)!.introText }}
+                  </p>
+                  <button
+                    type="button"
+                    class="rich-artifact-card"
+                    :class="detectNodeRichContent(node)!.kind === 'html' ? 'rich-artifact-html' : 'rich-artifact-md'"
+                    @click="openRichContent(detectNodeRichContent(node)!)"
+                  >
+                    <span class="rich-artifact-icon" aria-hidden="true">
+                      {{ detectNodeRichContent(node)!.kind === 'html' ? '</>' : 'MD' }}
+                    </span>
+                    <span class="min-w-0 flex-1 text-left">
+                      <span class="block text-xs font-extrabold tracking-tight">
+                        {{ detectNodeRichContent(node)!.kind === 'html' ? 'HTML 富文本产物' : 'Markdown 文档产物' }}
+                        · {{ detectNodeRichContent(node)!.title }}
+                      </span>
+                      <span class="fc-num mt-0.5 block text-[11px] opacity-80">
+                        {{ detectNodeRichContent(node)!.lines }} 行 · {{ detectNodeRichContent(node)!.chars.toLocaleString() }} 字符 · 只读查看
+                      </span>
+                    </span>
+                    <span class="shrink-0 text-xs font-bold">点击展开 →</span>
+                  </button>
+                </template>
+                <p v-else class="turn-content">{{ node.content }}</p>
 
                 <details v-if="node.reasoning" class="turn-reasoning">
                   <summary>查看思考过程</summary>
@@ -968,9 +1223,9 @@ useSeoMeta({
                     type="button"
                     class="turn-artifact-btn"
                     :class="{ active: isActiveNodeArtifact(node) }"
-                    @click="selectArtifact(node.artifact_id)"
+                    @click="toggleNodeArtifact(node.artifact_id)"
                   >
-                    {{ isActiveNodeArtifact(node) ? '当前展示此版本' : '查看该版本' }}
+                    {{ isActiveNodeArtifact(node) ? '取消展示此对话' : '展示此对话' }}
                   </button>
                 </footer>
               </article>
@@ -1131,6 +1386,15 @@ useSeoMeta({
         </aside>
       </div>
     </div>
+
+    <ReadOnlyArtifactModal
+      :open="roModal.open"
+      :mode="roModal.mode"
+      :title="roModal.title"
+      :content="roModal.content"
+      :sandbox-url="roModal.sandboxUrl"
+      @close="closeRichModal"
+    />
   </div>
 </template>
 
@@ -1177,6 +1441,11 @@ useSeoMeta({
   background: #f7f7f7;
 }
 
+.detail-stage:fullscreen {
+  overflow: auto;
+  background: #f7f7f7;
+}
+
 .detail-stage :deep(.fc-sandbox) {
   border: none;
   border-radius: 0;
@@ -1190,6 +1459,58 @@ useSeoMeta({
   border-top: 1px solid #e8e8e8;
   background: #ffffff;
   padding: 9px 14px;
+}
+
+.rich-artifact-card {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  border-radius: 4px;
+  border: 1px solid #e0e0e0;
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+}
+
+.rich-artifact-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.06);
+}
+
+.rich-artifact-html {
+  background: #fff7ed;
+  border-color: #fed7aa;
+  color: #9a3412;
+}
+
+.rich-artifact-html:hover {
+  border-color: #fb923c;
+}
+
+.rich-artifact-md {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e40af;
+}
+
+.rich-artifact-md:hover {
+  border-color: #60a5fa;
+}
+
+.rich-artifact-icon {
+  display: flex;
+  height: 40px;
+  width: 48px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 14px;
+  font-weight: 800;
 }
 
 .version-pill {
