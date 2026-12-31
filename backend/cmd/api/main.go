@@ -32,28 +32,6 @@ type HealthData struct {
 	Redis  string `json:"redis"`
 }
 
-// ExploreItem is a placeholder item shape for Nuxt 3 SSR integration.
-type ExploreItem struct {
-	ID            string `json:"id"`
-	Slug          string `json:"slug"`
-	Title         string `json:"title"`
-	Summary       string `json:"summary"`
-	Category      string `json:"category"`
-	CoverImageURL string `json:"cover_image_url,omitempty"`
-	IsVerified    bool   `json:"is_verified"`
-	ViewCount     int    `json:"view_count"`
-	ForkCount     int    `json:"fork_count"`
-}
-
-// ExploreResponse is returned by GET /api/v1/public/explore.
-type ExploreResponse struct {
-	Items    []ExploreItem `json:"items"`
-	Total    int           `json:"total"`
-	Page     int           `json:"page"`
-	PageSize int           `json:"page_size"`
-	Category string        `json:"category,omitempty"`
-}
-
 // sensitiveHeaderNames lists headers that MUST NEVER appear in any logs or traces.
 var sensitiveHeaderNames = map[string]struct{}{
 	"x-byok-api-key": {},
@@ -88,6 +66,7 @@ func main() {
 	authHandler := auth.NewHandler(pool, cfg)
 	importHandler := handler.NewImportHandler(pool)
 	visibilityHandler := handler.NewVisibilityHandler(pool, cfg)
+	publicHandler := handler.NewPublicHandler(pool, cfg)
 	requireAuth := auth.RequireAuth([]byte(cfg.JWTSecret))
 
 	mux := http.NewServeMux()
@@ -124,20 +103,8 @@ func main() {
 	mux.Handle("POST /api/v1/import/ucas", requireAuth(http.HandlerFunc(importHandler.Import)))
 	mux.Handle("PATCH /api/v1/projects/{id}/visibility", requireAuth(http.HandlerFunc(visibilityHandler.Update)))
 
-	// Placeholder public explore endpoint for Nuxt 3 SSR integration.
-	mux.HandleFunc("GET /api/v1/public/explore", func(w http.ResponseWriter, r *http.Request) {
-		category := strings.TrimSpace(r.URL.Query().Get("category"))
-		page := parsePositiveInt(r.URL.Query().Get("page"), 1)
-		pageSize := 20
-
-		httpx.WriteJSON(w, http.StatusOK, httpx.RequestIDFromContext(r.Context()), ExploreResponse{
-			Items:    []ExploreItem{},
-			Total:    0,
-			Page:     page,
-			PageSize: pageSize,
-			Category: category,
-		})
-	})
+	mux.HandleFunc("GET /api/v1/public/explore", publicHandler.Explore)
+	mux.HandleFunc("GET /api/v1/public/projects/{slug}", publicHandler.ProjectDetail)
 
 	handler := recoverMiddleware(logger)(requestIDMiddleware(accessLogMiddleware(logger)(mux)))
 

@@ -1,0 +1,299 @@
+package handler
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"forkcraft/backend/internal/auth"
+	"forkcraft/backend/internal/config"
+	"forkcraft/backend/internal/db"
+	"forkcraft/backend/internal/httpx"
+	"forkcraft/backend/internal/repo"
+	"forkcraft/backend/internal/sandbox"
+	"forkcraft/backend/internal/ucas"
+)
+
+const sandboxTokenTTL = time.Hour
+
+// PublicStore isolates the public handlers from concrete database access for testing.
+type PublicStore interface {
+	ListExplore(ctx context.Context, filter repo.ExploreFilter) (*repo.ExploreResult, error)
+	GetProjectBySlug(ctx context.Context, slug string) (*repo.ProjectDetail, error)
+}
+
+type poolPublicStore struct {
+	pool *db.Pool
+}
+
+func (s poolPublicStore) ListExplore(ctx context.Context, filter repo.ExploreFilter) (*repo.ExploreResult, error) {
+	return repo.ListExplore(ctx, s.pool, filter)
+}
+
+func (s poolPublicStore) GetProjectBySlug(ctx context.Context, slug string) (*repo.ProjectDetail, error) {
+	return repo.GetProjectBySlug(ctx, s.pool, slug)
+}
+
+type PublicHandler struct {
+	store   PublicStore
+	cfg     config.Config
+	nowFunc func() time.Time
+}
+
+func NewPublicHandler(pool *db.Pool, cfg config.Config) *PublicHandler {
+	return NewPublicHandlerWithStore(poolPublicStore{pool: pool}, cfg)
+}
+
+func NewPublicHandlerWithStore(store PublicStore, cfg config.Config) *PublicHandler {
+	return &PublicHandler{store: store, cfg: cfg, nowFunc: time.Now}
+}
+
+func (h *PublicHandler) now() time.Time {
+	if h.nowFunc != nil {
+		return h.nowFunc()
+	}
+	return time.Now()
+}
+
+type modelAttribution struct {
+	ModelName string `json:"model_name"`
+	Provider  string `json:"provider"`
+	FilingNo  string `json:"filing_no"`
+}
+
+type publicProjectResponse struct {
+	ID                string                 `json:"id"`
+	Slug              string                 `json:"slug"`
+	Title             string                 `json:"title"`
+	Summary           string                 `json:"summary"`
+	Category          string                 `json:"category"`
+	Visibility        string                 `json:"visibility"`
+	AuditStatus       string                 `json:"audit_status"`
+	IsVerified        bool                   `json:"is_verified"`
+	CoverImageURL     string                 `json:"cover_image_url,omitempty"`
+	DefaultNodeID     string                 `json:"default_node_id,omitempty"`
+	DefaultArtifactID string                 `json:"default_artifact_id,omitempty"`
+	ViewCount         int                    `json:"view_count"`
+	ForkCount         int                    `json:"fork_count"`
+	IsOwner           bool                   `json:"is_owner"`
+	CreatedAt         time.Time              `json:"created_at"`
+	UpdatedAt         time.Time              `json:"updated_at"`
+	Nodes             []repo.ProjectNode     `json:"nodes"`
+	ConversationNodes []repo.ProjectNode     `json:"conversation_nodes"`
+	Artifacts         []repo.ProjectArtifact `json:"artifacts"`
+	ModelFilings      []repo.ModelFiling     `json:"model_filings"`
+	ModelAttributions []modelAttribution     `json:"model_attributions"`
+}
+
+// Explore handles GET /api/v1/public/explore.
+func (h *PublicHandler) Explore(w http.ResponseWriter, r *http.Request) {
+	reqID := httpx.RequestIDFromContext(r.Context())
+	query := r.URL.Query()
+
+	category := strings.TrimSpace(query.Get("category"))
+	if category != "" {
+		if _, ok := ucas.ValidCategories[category]; !ok {
+			httpx.WriteErrorWithMessage(w, http.StatusBadRequest, httpx.CodeBadRequest, reqID,
+				"category must be html_app, doc_report or image_gallery")
+			return
+		}
+	}
+
+	page := parsePositiveQueryInt(query.Get("page"), 1)
+	pageSize := parsePositiveQueryInt(query.Get("page_size"), repo.DefaultExplorePageSize)
+
+	filter := repo.ExploreFilter{
+		Category: category,
+		Model:    strings.TrimSpace(query.Get("model")),
+		Query:    strings.TrimSpace(query.Get("q")),
+		Sort:     strings.ToLower(strings.TrimSpace(query.Get("sort"))),
+		Page:     page,
+		PageSize: pageSize,
+	}
+
+	result, err := h.store.ListExplore(r.Context(), filter)
+	if err != nil {
+		writeStoreError(w, reqID, err)
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, reqID, result)
+}
+
+// ProjectDetail handles GET /api/v1/public/projects/{slug}.
+func (h *PublicHandler) ProjectDetail(w http.ResponseWriter, r *http.Request) {
+	reqID := httpx.RequestIDFromContext(r.Context())
+	slug := strings.TrimSpace(r.PathValue("slug"))
+	if !isValidSlug(slug) {
+		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, reqID)
+		return
+	}
+
+	detail, err := h.store.GetProjectBySlug(r.Context(), slug)
+	if err != nil {
+		writeStoreError(w, reqID, err)
+		return
+	}
+	if detail == nil {
+		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, reqID)
+		return
+	}
+
+	isOwner := h.isOwner(r, detail.OwnerID)
+	switch detail.Visibility {
+	case repo.VisibilityPublic, repo.VisibilityUnlisted:
+		// Public and unlisted projects are directly viewable.
+	case repo.VisibilityPrivate:
+		if !isOwner {
+			httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, reqID)
+			return
+		}
+	default:
+		if !isOwner {
+			httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, reqID)
+			return
+		}
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, reqID, h.buildProjectResponse(detail, isOwner))
+}
+
+func (h *PublicHandler) isOwner(r *http.Request, ownerID string) bool {
+	if ownerID == "" || h.cfg.JWTSecret == "" {
+		return false
+	}
+	cookie, err := r.Cookie(auth.CookieName)
+	if err != nil || cookie.Value == "" {
+		return false
+	}
+	claims, err := auth.Parse([]byte(h.cfg.JWTSecret), cookie.Value, h.now())
+	if err != nil {
+		return false
+	}
+	return claims.Sub == ownerID
+}
+
+func (h *PublicHandler) buildProjectResponse(detail *repo.ProjectDetail, isOwner bool) publicProjectResponse {
+	nodes := detail.ConversationNodes
+	if nodes == nil {
+		nodes = []repo.ProjectNode{}
+	}
+
+	origin := strings.TrimRight(strings.TrimSpace(h.cfg.SandboxOrigin), "/")
+	if origin == "" {
+		origin = config.DefaultDevSandboxOrigin
+	}
+	directAllowed := detail.Visibility == repo.VisibilityPublic && detail.AuditStatus == "approved"
+
+	artifacts := make([]repo.ProjectArtifact, 0, len(detail.Artifacts))
+	for _, art := range detail.Artifacts {
+		art.SandboxURL = h.artifactSandboxURL(origin, art.ID, directAllowed && art.SafetyChecked)
+		artifacts = append(artifacts, art)
+	}
+
+	filings := detail.ModelFilings
+	if filings == nil {
+		filings = []repo.ModelFiling{}
+	}
+	attributions := make([]modelAttribution, 0, len(filings))
+	for _, f := range filings {
+		provider := f.Provider
+		if provider == "" {
+			provider = "已备案上游模型渠道"
+		}
+		filingNo := f.ModelFilingNo
+		if filingNo == "" {
+			filingNo = "请在后端模型注册表补齐官方备案号"
+		}
+		attributions = append(attributions, modelAttribution{
+			ModelName: f.ModelName,
+			Provider:  provider,
+			FilingNo:  filingNo,
+		})
+	}
+
+	defaultArtifactID := ""
+	for _, node := range nodes {
+		if node.ID == detail.DefaultNodeID && node.ArtifactID != "" {
+			defaultArtifactID = node.ArtifactID
+			break
+		}
+	}
+	if defaultArtifactID == "" && len(artifacts) > 0 {
+		defaultArtifactID = artifacts[0].ID
+	}
+
+	return publicProjectResponse{
+		ID:                detail.ID,
+		Slug:              detail.Slug,
+		Title:             detail.Title,
+		Summary:           detail.Summary,
+		Category:          detail.Category,
+		Visibility:        detail.Visibility,
+		AuditStatus:       detail.AuditStatus,
+		IsVerified:        detail.IsVerified,
+		CoverImageURL:     detail.CoverImageURL,
+		DefaultNodeID:     detail.DefaultNodeID,
+		DefaultArtifactID: defaultArtifactID,
+		ViewCount:         detail.ViewCount,
+		ForkCount:         detail.ForkCount,
+		IsOwner:           isOwner,
+		CreatedAt:         detail.CreatedAt,
+		UpdatedAt:         detail.UpdatedAt,
+		Nodes:             nodes,
+		ConversationNodes: nodes,
+		Artifacts:         artifacts,
+		ModelFilings:      filings,
+		ModelAttributions: attributions,
+	}
+}
+
+func (h *PublicHandler) artifactSandboxURL(origin, artifactID string, direct bool) string {
+	base := origin + "/render/" + url.PathEscape(artifactID)
+	if direct {
+		return base
+	}
+	token, exp := sandbox.SignArtifactToken(h.cfg.SandboxSecret, artifactID, sandboxTokenTTL)
+	if token == "" {
+		return base
+	}
+	return base + "?t=" + url.QueryEscape(token) + "&exp=" + strconv.FormatInt(exp, 10)
+}
+
+func writeStoreError(w http.ResponseWriter, reqID string, err error) {
+	if errors.Is(err, repo.ErrNotFound) {
+		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, reqID)
+		return
+	}
+	httpx.WriteError(w, http.StatusInternalServerError, httpx.CodeInternal, reqID)
+}
+
+func parsePositiveQueryInt(raw string, fallback int) int {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 {
+		return fallback
+	}
+	return n
+}
+
+func isValidSlug(slug string) bool {
+	if len(slug) == 0 || len(slug) > 128 {
+		return false
+	}
+	for _, c := range slug {
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '-' || c == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
