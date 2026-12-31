@@ -183,11 +183,11 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <main class="flex-1">
+    <main class="flex flex-1 flex-col">
       <NuxtPage />
     </main>
 
-    <footer class="mt-12 border-t border-[#E8E8E8] bg-white py-8">
+    <footer class="border-t border-[#E8E8E8] bg-white py-8">
       <div class="mx-auto flex max-w-7xl flex-col gap-4 px-4 text-xs text-[#858585] sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
         <div>
           <p class="font-medium text-[#606060]">ForkCraft 复刻工坊 · 让每一次 AI 创作都可运行、可溯源、可低成本复现</p>

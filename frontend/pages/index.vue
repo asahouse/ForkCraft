@@ -1188,20 +1188,25 @@ useSeoMeta({
 
 <style scoped>
 .fc-browse {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: calc(100vh - 50px);
   overflow-x: hidden;
 }
 
 .fc-browse-layout {
   display: flex;
+  flex: 1;
   align-items: stretch;
   width: 100%;
   min-width: 0;
-  min-height: calc(100vh - 50px);
 }
 
 .fc-sidebar {
   display: flex;
   flex-direction: column;
+  align-self: stretch;
   gap: 18px;
   padding: 18px 14px;
   background: #ffffff;
@@ -1219,6 +1224,7 @@ useSeoMeta({
   flex: 0 0 56px;
   width: 56px;
   min-width: 0;
+  align-self: stretch;
   flex-direction: column;
   align-items: center;
   gap: 8px;
