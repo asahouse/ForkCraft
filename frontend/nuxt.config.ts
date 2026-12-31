@@ -19,7 +19,7 @@ export default defineNuxtConfig({
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
         {
           name: 'description',
-          content: '像 itch.io 一样在线运行 AI 生成的交互式网页与研报，像 Git 一样 Fork 任意对话节点、裁剪上下文并跨模型并发对比降本。'
+          content: '像在线作品托管平台一样在线运行 AI 生成的交互式网页与研报，像 Git 一样 Fork 任意对话节点、裁剪上下文并跨模型并发对比降本。'
         },
         { name: 'theme-color', content: '#FA5C5C' }
       ],

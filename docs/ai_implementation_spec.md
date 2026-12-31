@@ -418,7 +418,7 @@ for evt := range eventCh {
 ---
 
 ### `SPEC-03`：独立 Go 安全沙盒域与 Nuxt 3 真 SSR 展示页（SEO 100 分）
-* **目标意图（Goal）**：打造类 itch.io 的零门槛多模态作品展示页，既能让用户在线流畅运行交互式 HTML 网页、阅读精排研报与折叠过程时间轴，又能让百度/Google 抓到完整全文、让微信/即刻显示精美 OG 卡片，同时彻底封堵 XSS/钓鱼风险。
+* **目标意图（Goal）**：打造独立创作者展示风格 的零门槛多模态作品展示页，既能让用户在线流畅运行交互式 HTML 网页、阅读精排研报与折叠过程时间轴，又能让百度/Google 抓到完整全文、让微信/即刻显示精美 OG 卡片，同时彻底封堵 XSS/钓鱼风险。
 * **必须产出**：
   * `backend/cmd/sandbox/main.go`（HMAC 签名校验 + 强 CSP 响应头 + HTML 输出）
   * `backend/internal/handler/public.go`（`GET /api/v1/public/projects/:slug` 与 `GET /api/v1/public/explore`）

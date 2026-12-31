@@ -15,7 +15,7 @@ CREATE TABLE users (
   created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 2. 作品项目表 (itch.io 页面 + Git Repo)
+-- 2. 作品项目表 (独立作品页 + Git Repo)
 CREATE TABLE projects (
   id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_id         UUID NOT NULL REFERENCES users(id),

@@ -125,7 +125,7 @@ function formatCategory(cat: string): string {
 useSeoMeta({
   title: 'ForkCraft — AI 对话产物在线沙盒与跨模型分叉对比广场',
   description: '精选可在线运行、可溯源对话树、可一键 Fork 跨模型降本复现的 AI 生成网页与商业研报作品。支持独立安全沙盒隔离与 BYOK 零存储代理。',
-  ogTitle: 'ForkCraft — 像 itch.io 运行 AI 网页，像 Git 分叉对比大模型',
+  ogTitle: 'ForkCraft — 像 独立创作者展示平台 运行 AI 网页，像 Git 分叉对比大模型',
   ogDescription: '导入 AI 对话，独立沙盒实时预览产物，任意节点 Fork 裁剪上下文并发对比 DeepSeek / 通义千问 / 豆包。',
   ogType: 'website',
   twitterCard: 'summary_large_image'

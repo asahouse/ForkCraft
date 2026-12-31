@@ -75,7 +75,7 @@ flowchart LR
    * **客户端前置脱敏**：浏览器端在上传前先跑正则扫描 `sk-xxx` / API Keys、Bearer Token、中国大陆 11 位手机号、邮箱、身份证号、内网 IP（`192.168.x.x` / `10.x.x.x`），高亮提示并一键替换为 `[已脱敏]`。
    * **Go 服务端二次兜底扫描**：用户将项目从 `private` 切换为 `public` 时，Go 后端强制再过一道密钥与敏感信息扫描 + 阿里云机审，彻底杜绝泄露风险。
 
-#### 模块 B：多模态沙盒展示页（itch.io-Style Showcase + 100% SEO）
+#### 模块 B：多模态沙盒展示页（Creator Showcase + 100% SEO）
 1. **交互式 HTML / 可视化渲染器**：
    * 支持单文件 HTML（自动兼容 CDN 引入的 Tailwind、Three.js、ECharts、Chart.js、React/Vue UMD，沙盒 CSP 白名单放行主流静态 CDN 如 `cdn.jsdelivr.net` / `unpkg.com` / `cdnjs.cloudflare.com` / 国内 `cdn.staticfile.net`）。
    * 内置工具栏：**桌面端 / 移动端视口切换、刷新重置沙盒、全屏交互运行、查看与一键复制完整源码、下载 `.html` 文件**。
@@ -249,7 +249,7 @@ CREATE TABLE users (
   created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 2. 作品项目表 (itch.io 页面 + Git Repo)
+-- 2. 作品项目表 (独立作品页 + Git Repo)
 CREATE TABLE projects (
   id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_id         UUID NOT NULL REFERENCES users(id),
@@ -373,7 +373,7 @@ CREATE TABLE redeem_codes (
   1. 精选 3 个视觉冲击力最强、最容易引发讨论的选题：
      * *选题 1（降本爽点）*：「我用贵价旗舰模型聊了 10 轮才调出的 3D 交互太阳系网页（花费 ¥0.45），提炼压缩成 1 轮提示词后，用国产开源模型 1 轮直出仅花 ¥0.015，附效果对比图与试玩体验」；
      * *选题 2（同题打擂）*：「同一份复杂商业研报/数据可视化大屏提示词，实测 DeepSeek vs 通义千问 vs 豆包谁的网页排版最像设计师」；
-     * *选题 3（痛点共鸣）*：「别再发截屏教程了！我在做一个像 itch.io 一样可以直接在线运行 AI 网页、还能一键 Fork 别人对话换模型复现的小工具，大家最想先支持哪几个平台？」
+     * *选题 3（痛点共鸣）*：「别再发截屏教程了！我在做一个像在线作品托管平台一样可以直接在线运行 AI 网页、还能一键 Fork 别人对话换模型复现的小工具，大家最想先支持哪几个平台？」
   2. 用 HTML/CSS 或现成设计模板导出高颜值 3:4 竖版对比长图发帖，结尾放极简问卷（金数据/腾讯问卷）收集微信号与常用 AI 平台分布，直接反哺 P1 的插件适配优先级！
 
 ---
