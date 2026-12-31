@@ -11,6 +11,7 @@ import type { BattleCardModel } from '~/components/BattleCardExporter.vue'
 const route = useRoute()
 const config = useRuntimeConfig()
 const { openAuthModal } = useAuthModal()
+useHead({ title: '对比实验室 — ForkCraft 复刻工坊' })
 const byok = useByok()
 
 const projectId = computed(() => String(route.params.id || '').trim())
@@ -395,7 +396,7 @@ onMounted(async () => {
     if (typeof payload?.data?.title === 'string' && payload.data.title.trim()) {
       projectTitle.value = payload.data.title.trim()
     }
-    const nodes = payload?.data?.nodes
+    const nodes = payload?.data?.conversation_nodes ?? payload?.data?.nodes
     if (Array.isArray(nodes) && nodes.length > 0) {
       upstreamNodes.value = nodes.slice(-20).map((n: Record<string, unknown>, idx: number) => {
         const content = typeof n.content === 'string' ? n.content : ''

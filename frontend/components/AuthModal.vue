@@ -9,6 +9,7 @@ const { modalOpen, closeAuthModal, setAuthUser } = useAuthModal()
 const dialogRef = ref<HTMLDialogElement | null>(null)
 const activeTab = ref<AuthTab>('login')
 const email = ref('')
+const nickname = ref('')
 const password = ref('')
 const inviteCode = ref('')
 const submitting = ref(false)
@@ -104,6 +105,7 @@ async function submit() {
         ? { email: email.value.trim(), password: password.value }
         : {
             email: email.value.trim(),
+            nickname: nickname.value.trim(),
             password: password.value,
             invite_code: inviteCode.value.trim()
           }
@@ -130,6 +132,7 @@ async function submit() {
 
     setAuthUser(body.data)
     email.value = ''
+    nickname.value = ''
     password.value = ''
     inviteCode.value = ''
     closeDialog()
@@ -240,6 +243,18 @@ onMounted(() => {
               :placeholder="activeTab === 'login' ? '请输入密码' : '请设置至少 8 位密码'"
               class="fc-input"
               required
+            />
+          </div>
+
+          <div v-if="activeTab === 'register'">
+            <label for="fc-auth-nickname" class="mb-1.5 block text-xs font-medium text-[#222222]">昵称（可选）</label>
+            <input
+              id="fc-auth-nickname"
+              v-model="nickname"
+              type="text"
+              autocomplete="nickname"
+              placeholder="展示在作品卡片上的名称"
+              class="fc-input"
             />
           </div>
 

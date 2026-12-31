@@ -275,7 +275,7 @@ func GetProjectBySlug(ctx context.Context, pool *db.Pool, slug string) (*Project
 		        COALESCE(default_node_id::text, ''), view_count, fork_count,
 		        created_at, updated_at
 		 FROM projects
-		 WHERE slug = $1`,
+		 WHERE slug = $1 OR id::text = $1`,
 		slug,
 	).Scan(
 		&detail.ID, &detail.OwnerID, &detail.Slug, &detail.Title, &detail.Summary, &detail.Category,

@@ -4,6 +4,8 @@ import type { RedactionCategory, RedactionHit } from '~/composables/useRedactor'
 import { parseToUCAS } from '~/utils/ucas'
 import type { UCASDocument } from '~/utils/ucas'
 
+useHead({ title: '上传作品 — ForkCraft 复刻工坊' })
+
 type PlatformId = 'deepseek' | 'doubao' | 'kimi' | 'qwen' | 'chatgpt' | 'claude'
 type CategoryId = 'html_app' | 'doc_report'
 

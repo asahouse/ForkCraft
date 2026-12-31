@@ -5,7 +5,9 @@ import { useByok } from '~/composables/useByok'
 import type { ByokPresetId } from '~/composables/useByok'
 
 const config = useRuntimeConfig()
-const { openAuthModal } = useAuthModal()
+const { authUser, openAuthModal } = useAuthModal()
+
+useHead({ title: '账号、密钥与余额 — ForkCraft 复刻工坊' })
 const byok = useByok()
 
 const apiBase = computed(() => String(config.public.apiBase || '/api'))
@@ -69,6 +71,7 @@ async function fetchLedger() {
     if (payload?.code === 0 && payload?.data) {
       if (typeof payload.data.balance === 'number') {
         balanceCredits.value = payload.data.balance
+        if (authUser.value) authUser.value.credit_balance = payload.data.balance
       }
       if (Array.isArray(payload.data.items)) {
         ledgerItems.value = payload.data.items
@@ -106,6 +109,7 @@ async function handleRedeem() {
     }
     if (typeof payload?.data?.credit_balance === 'number') {
       balanceCredits.value = payload.data.credit_balance
+      if (authUser.value) authUser.value.credit_balance = payload.data.credit_balance
     }
     redeemCode.value = ''
     redeemMsg.value = { type: 'ok', text: '兑换成功，积分已实时到账。' }
