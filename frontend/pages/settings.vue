@@ -1,8 +1,4 @@
 <script setup lang="ts">
-// 本路由在 nuxt.config.ts 中已配置 ssr: false，为纯客户端 SPA 页面。
-// 安全铁律：BYOK API Key 仅保存在当前浏览器 localStorage 中，严禁发送给 Nuxt 服务端存储，
-// 也绝不写入 Go 数据库、Redis 或任何级别的日志。
-
 const STORAGE_KEY = 'forkcraft_byok_config_v1'
 
 const providerPresets = [
@@ -41,51 +37,43 @@ function saveLocalConfig() {
         modelName: modelName.value.trim()
       })
     )
-    saveNotice.value = '已保存至当前浏览器 localStorage（未上传至任何服务器）'
+    saveNotice.value = '已保存到当前浏览器（不会上传至服务器）'
   } catch {
-    saveNotice.value = '浏览器存储不可用，请检查隐私模式设置'
+    saveNotice.value = '浏览器本地存储不可用，请检查隐私模式设置'
   }
 }
 
 function clearLocalConfig() {
   window.localStorage.removeItem(STORAGE_KEY)
   apiKey.value = ''
-  saveNotice.value = '已清空本地保存的 BYOK 配置'
+  saveNotice.value = '已清空本地保存的密钥配置'
 }
 </script>
 
 <template>
   <div class="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8">
-    <div class="flex items-center gap-2 text-xs">
-      <span class="fc-badge border border-indigo-400/30 bg-indigo-400/10 text-indigo-300">
-        纯 SPA 页面 · ssr: false
-      </span>
-      <span class="fc-badge border border-emerald-400/30 bg-emerald-400/10 text-emerald-300">
-        零服务端存储
-      </span>
-    </div>
-    <h1 class="mt-2 text-2xl font-bold text-white sm:text-3xl">BYOK 密钥与本地偏好设置</h1>
+    <h1 class="text-2xl font-bold text-[#222222] sm:text-3xl">账号与密钥设置</h1>
+    <p class="mt-2 text-sm text-[#606060]">
+      填写你自己的模型服务密钥，可在对比实验中使用个人额度；密钥只保存在当前浏览器本地。
+    </p>
 
-    <!-- 隐私安全承诺卡片 -->
-    <div class="mt-5 rounded-2xl border border-emerald-400/25 bg-emerald-400/5 p-4 text-xs leading-relaxed text-emerald-100/90">
-      <p class="font-semibold text-emerald-300">BYOK 零存储零日志承诺</p>
+    <div class="mt-5 rounded-[3px] border border-[#BFE3CB] bg-[#F0FAF3] p-4 text-xs leading-relaxed text-[#166534]">
+      <p class="font-semibold">本地密钥安全说明</p>
       <p class="mt-1">
-        您填写的 API Key <strong>仅保存在本地浏览器 <code class="rounded bg-slate-900/70 px-1.5 py-0.5 font-mono">localStorage</code> 中</strong>。
-        发起并发对比时，前端仅通过瞬态请求头（<code class="rounded bg-slate-900/70 px-1.5 py-0.5 font-mono">X-BYOK-Config</code>）透传给 Go 后端代理；
-        服务端严禁将密钥写入数据库、Redis、磁盘文件或任何级别日志。
+        您填写的 API Key <strong>仅保存在当前浏览器本地</strong>，不会上传到服务器保存，也不会写入任何访问日志。
+        发起对比时仅在当次请求中临时使用，清空本地密钥后立即失效。
       </p>
     </div>
 
-    <!-- 本地配置表单 -->
-    <div class="mt-6 fc-glass rounded-2xl p-6 space-y-5">
+    <div class="fc-card mt-6 space-y-5 p-6">
       <div>
-        <span class="block text-xs font-medium text-slate-300">国内常用兼容 OpenAI 协议平台快捷填入</span>
+        <span class="block text-xs font-medium text-[#222222]">常用平台快捷填入</span>
         <div class="mt-2 flex flex-wrap gap-2">
           <button
             v-for="preset in providerPresets"
             :key="preset.name"
             type="button"
-            class="rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-300 hover:border-cyan-400/40 hover:text-cyan-200 transition-colors"
+            class="rounded-[3px] border border-[#DADADA] bg-white px-3 py-1.5 text-xs text-[#606060] transition-colors hover:border-[#FA5C5C] hover:text-[#FA5C5C]"
             @click="baseUrl = preset.baseUrl"
           >
             {{ preset.name }}
@@ -94,56 +82,48 @@ function clearLocalConfig() {
       </div>
 
       <div>
-        <label for="byok-base-url" class="block text-xs font-medium text-slate-300">API Base URL</label>
+        <label for="byok-base-url" class="mb-1.5 block text-xs font-medium text-[#222222]">API 地址</label>
         <input
           id="byok-base-url"
           v-model="baseUrl"
           type="url"
           placeholder="https://api.siliconflow.cn/v1"
-          class="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950/90 px-3.5 py-2.5 font-mono text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
+          class="fc-input font-mono text-xs"
         />
       </div>
 
       <div>
-        <label for="byok-model" class="block text-xs font-medium text-slate-300">默认模型名称</label>
+        <label for="byok-model" class="mb-1.5 block text-xs font-medium text-[#222222]">默认模型名称</label>
         <input
           id="byok-model"
           v-model="modelName"
           type="text"
           placeholder="deepseek-ai/DeepSeek-V3"
-          class="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950/90 px-3.5 py-2.5 font-mono text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
+          class="fc-input font-mono text-xs"
         />
       </div>
 
       <div>
-        <label for="byok-key" class="block text-xs font-medium text-slate-300">API Key（仅存于本机浏览器）</label>
+        <label for="byok-key" class="mb-1.5 block text-xs font-medium text-[#222222]">API Key（仅保存在本机浏览器）</label>
         <input
           id="byok-key"
           v-model="apiKey"
           type="password"
           autocomplete="off"
-          placeholder="sk-..."
-          class="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950/90 px-3.5 py-2.5 font-mono text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
+          placeholder="请输入你的 API Key"
+          class="fc-input font-mono text-xs"
         />
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
-        <button
-          type="button"
-          class="rounded-lg border border-slate-700 px-3.5 py-2 text-xs text-slate-300 hover:border-rose-400/50 hover:text-rose-300 transition-colors"
-          @click="clearLocalConfig"
-        >
+      <div class="flex flex-wrap items-center justify-between gap-3 border-t border-[#E8E8E8] pt-4">
+        <button type="button" class="fc-btn fc-btn-secondary px-3.5 py-2 text-xs" @click="clearLocalConfig">
           清空本地密钥
         </button>
 
         <div class="flex items-center gap-3">
-          <span v-if="saveNotice" class="text-xs text-emerald-300">{{ saveNotice }}</span>
-          <button
-            type="button"
-            class="rounded-xl bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-300 transition-colors"
-            @click="saveLocalConfig"
-          >
-            仅保存至本地浏览器
+          <span v-if="saveNotice" class="text-xs text-[#16A34A]">{{ saveNotice }}</span>
+          <button type="button" class="fc-btn fc-btn-primary px-4 py-2 text-xs" @click="saveLocalConfig">
+            仅保存到本地浏览器
           </button>
         </div>
       </div>

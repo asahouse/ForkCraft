@@ -1,82 +1,88 @@
-<template>
-  <div class="min-h-screen flex flex-col bg-slate-950 text-slate-100">
-    <!-- 顶部导航栏 -->
-    <header class="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md">
-      <div class="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <NuxtLink to="/" class="flex items-center gap-2.5 group">
-          <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-cyan-400 to-indigo-500 text-slate-950 font-black text-sm shadow-lg shadow-cyan-500/20">
-            FC
-          </div>
-          <div class="flex flex-col leading-tight">
-            <span class="text-base font-bold tracking-tight text-white group-hover:text-cyan-300 transition-colors">
-              ForkCraft
-            </span>
-            <span class="text-[10px] text-slate-400">AI 对话分叉对比实验室</span>
-          </div>
-        </NuxtLink>
+<script setup lang="ts">
+const { authUser, openAuthModal } = useAuthModal()
+</script>
 
-        <nav class="hidden md:flex items-center gap-1 text-sm">
-          <NuxtLink
-            to="/"
-            class="rounded-lg px-3 py-1.5 text-slate-300 hover:bg-slate-800/70 hover:text-white transition-colors"
-            active-class="bg-slate-800 text-white"
-          >
-            精选广场
+<template>
+  <div class="flex min-h-screen flex-col bg-[#F4F4F4] text-[#222222]">
+    <!-- 顶部导航栏：50px 纯白简洁导航 -->
+    <header class="sticky top-0 z-40 h-[50px] border-b border-[#E8E8E8] bg-white">
+      <div class="mx-auto flex h-full max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        <div class="flex min-w-0 items-center gap-6">
+          <NuxtLink to="/" class="flex shrink-0 items-center gap-2" aria-label="ForkCraft 复刻工坊 首页">
+            <img src="/favicon.svg" alt="" class="h-6 w-6" width="24" height="24" />
+            <span class="text-sm font-bold tracking-tight text-[#222222]">ForkCraft 复刻工坊</span>
           </NuxtLink>
-          <NuxtLink
-            to="/import"
-            class="rounded-lg px-3 py-1.5 text-slate-300 hover:bg-slate-800/70 hover:text-white transition-colors"
-            active-class="bg-slate-800 text-white"
+
+          <nav class="hidden items-center gap-1 text-[13px] md:flex" aria-label="主导航">
+            <NuxtLink
+              to="/"
+              class="rounded-[3px] px-2.5 py-1.5 text-[#606060] transition-colors hover:bg-[#F4F4F4] hover:text-[#222222]"
+              active-class="!text-[#222222] font-semibold"
+            >
+              发现作品
+            </NuxtLink>
+            <NuxtLink
+              to="/studio/demo"
+              class="rounded-[3px] px-2.5 py-1.5 text-[#606060] transition-colors hover:bg-[#F4F4F4] hover:text-[#222222]"
+              active-class="!text-[#222222] font-semibold"
+            >
+              对比实验室
+            </NuxtLink>
+            <NuxtLink
+              to="/import"
+              class="rounded-[3px] px-2.5 py-1.5 text-[#606060] transition-colors hover:bg-[#F4F4F4] hover:text-[#222222]"
+              active-class="!text-[#222222] font-semibold"
+            >
+              上传作品
+            </NuxtLink>
+          </nav>
+        </div>
+
+        <div class="flex shrink-0 items-center gap-2">
+          <button
+            v-if="!authUser"
+            type="button"
+            class="fc-btn fc-btn-secondary px-3 py-1.5 text-xs"
+            @click="openAuthModal"
           >
-            导入对话
-          </NuxtLink>
-          <NuxtLink
-            to="/studio/demo"
-            class="rounded-lg px-3 py-1.5 text-slate-300 hover:bg-slate-800/70 hover:text-white transition-colors"
-            active-class="bg-slate-800 text-white"
-          >
-            对比工作台
-          </NuxtLink>
+            登录 / 注册
+          </button>
+          <div v-else class="flex items-center gap-1.5 text-xs">
+            <span class="max-w-[120px] truncate text-[#606060]">{{ authUser.nickname }}</span>
+            <span class="fc-badge fc-num bg-[#FDECEC] text-[#FA5C5C]">{{ authUser.credit_balance }} 积分</span>
+          </div>
+
           <NuxtLink
             to="/settings"
-            class="rounded-lg px-3 py-1.5 text-slate-300 hover:bg-slate-800/70 hover:text-white transition-colors"
-            active-class="bg-slate-800 text-white"
+            class="hidden rounded-[3px] px-2.5 py-1.5 text-[13px] text-[#606060] transition-colors hover:bg-[#F4F4F4] hover:text-[#222222] sm:inline-flex"
+            active-class="!text-[#222222] font-semibold"
           >
-            BYOK 设置
+            账号与密钥
           </NuxtLink>
-        </nav>
 
-        <div class="flex items-center gap-2.5">
-          <NuxtLink
-            to="/import"
-            class="rounded-lg bg-cyan-400 px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-slate-950 hover:bg-cyan-300 transition-colors shadow-sm shadow-cyan-500/20"
-          >
-            + 导入 / 新建实验
-          </NuxtLink>
+          <NuxtLink to="/import" class="fc-btn fc-btn-primary px-3.5 py-1.5 text-xs">发布</NuxtLink>
         </div>
       </div>
     </header>
 
-    <!-- 页面主内容 -->
     <main class="flex-1">
       <NuxtPage />
     </main>
 
-    <!-- 统一页脚 -->
-    <footer class="border-t border-slate-800/70 bg-slate-950/90 py-8 mt-16">
-      <div class="mx-auto flex max-w-7xl flex-col gap-4 px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8 text-xs text-slate-400">
+    <footer class="mt-12 border-t border-[#E8E8E8] bg-white py-8">
+      <div class="mx-auto flex max-w-7xl flex-col gap-4 px-4 text-xs text-[#858585] sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
         <div>
-          <p class="font-medium text-slate-300">ForkCraft · 让每一次 AI 生成都可运行、可溯源、可低成本复现</p>
-          <p class="mt-1 text-slate-500">
-            独立安全沙盒隔离渲染 · BYOK 密钥仅存于本地浏览器 localStorage · 公开内容经安全扫描与合规审核
-          </p>
+          <p class="font-medium text-[#606060]">ForkCraft 复刻工坊 · 让每一次 AI 创作都可运行、可溯源、可低成本复现</p>
+          <p class="mt-1">作品默认私密保存，公开分享前会经过隐私与内容安全检查</p>
         </div>
         <div class="flex items-center gap-4">
-          <NuxtLink to="/import" class="hover:text-cyan-300 transition-colors">导入脱敏</NuxtLink>
-          <NuxtLink to="/settings" class="hover:text-cyan-300 transition-colors">隐私与密钥</NuxtLink>
-          <NuxtLink to="/p/solar-system-3d" class="hover:text-cyan-300 transition-colors">示例作品</NuxtLink>
+          <NuxtLink to="/import" class="transition-colors hover:text-[#222222]">上传作品</NuxtLink>
+          <NuxtLink to="/settings" class="transition-colors hover:text-[#222222]">账号与密钥</NuxtLink>
+          <NuxtLink to="/p/solar-system-3d" class="transition-colors hover:text-[#222222]">示例作品</NuxtLink>
         </div>
       </div>
     </footer>
+
+    <AuthModal />
   </div>
 </template>

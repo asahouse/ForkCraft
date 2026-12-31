@@ -2,10 +2,26 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --bg: #F4F4F4;
+  --surface: #FFFFFF;
+  --surface-sub: #F9F9F9;
+  --border: #DADADA;
+  --border-light: #E8E8E8;
+  --ink: #222222;
+  --ink-sub: #606060;
+  --ink-muted: #858585;
+  --brand: #FA5C5C;
+  --brand-hover: #E94D4D;
+  --green: #16A34A;
+  --radius: 3px;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
 @layer base {
   html {
-    background-color: #020617;
-    color: #f1f5f9;
+    background-color: var(--bg);
+    color: var(--ink);
     font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
       'Microsoft YaHei', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -14,26 +30,205 @@
 
   body {
     min-height: 100vh;
-    background-image:
-      radial-gradient(circle at 15% 0%, rgba(56, 189, 248, 0.08), transparent 40%),
-      radial-gradient(circle at 85% 10%, rgba(99, 102, 241, 0.08), transparent 36%);
-    background-attachment: fixed;
+    background-color: var(--bg);
+    color: var(--ink);
+  }
+
+  ::selection {
+    background: rgba(250, 92, 92, 0.18);
   }
 }
 
-.fc-glass {
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  backdrop-filter: blur(12px);
+.fc-card {
+  background: var(--surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
 }
 
-.fc-grid-bg {
-  background-size: 32px 32px;
-  background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
+.fc-glass {
+  background: var(--surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+}
+
+.fc-subpanel {
+  background: var(--surface-sub);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
 }
 
 .fc-badge {
-  @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--radius);
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.fc-num {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.fc-input {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink);
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.fc-input::placeholder {
+  color: #A3A3A3;
+}
+
+.fc-input:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 2px rgba(250, 92, 92, 0.12);
+}
+
+.fc-input:disabled {
+  background: #F5F5F5;
+  color: #999999;
+  cursor: not-allowed;
+}
+
+textarea.fc-input {
+  resize: vertical;
+  line-height: 1.65;
+}
+
+select.fc-input {
+  cursor: pointer;
+}
+
+.fc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.fc-btn:focus-visible,
+.fc-input:focus-visible,
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid rgba(250, 92, 92, 0.5);
+  outline-offset: 2px;
+}
+
+.fc-btn-primary {
+  background: var(--brand);
+  color: #FFFFFF;
+}
+
+.fc-btn-primary:hover:not(:disabled) {
+  background: var(--brand-hover);
+}
+
+.fc-btn-primary:disabled {
+  background: #F7B4B4;
+  color: #FFFFFF;
+  cursor: not-allowed;
+}
+
+.fc-btn-secondary {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--ink);
+}
+
+.fc-btn-secondary:hover:not(:disabled) {
+  background: #FAFAFA;
+  border-color: #BCBCBC;
+}
+
+.fc-btn-secondary:disabled {
+  color: #A3A3A3;
+  background: #F7F7F7;
+  cursor: not-allowed;
+}
+
+.fc-btn-ghost {
+  background: transparent;
+  color: var(--ink-sub);
+}
+
+.fc-btn-ghost:hover:not(:disabled) {
+  background: #F2F2F2;
+  color: var(--ink);
+}
+
+.fc-hit {
+  border-radius: 2px;
+  padding: 0 2px;
+  font-weight: 600;
+}
+
+.fc-hit-high {
+  background: #FDECEC;
+  color: #C62828;
+  box-shadow: inset 0 -1px 0 var(--brand);
+}
+
+.fc-hit-medium {
+  background: #FFF6E0;
+  color: #946200;
+  box-shadow: inset 0 -1px 0 #EAB308;
+}
+
+.fc-auth-dialog {
+  margin: auto;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  width: min(430px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
+}
+
+.fc-auth-dialog::backdrop {
+  background: rgba(20, 20, 20, 0.45);
+}
+
+.fc-auth-dialog[open] {
+  animation: fc-auth-pop 0.16s ease-out;
+}
+
+.fc-auth-panel {
+  overscroll-behavior: contain;
+}
+
+@keyframes fc-auth-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
