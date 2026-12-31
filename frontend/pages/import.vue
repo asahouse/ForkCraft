@@ -385,6 +385,31 @@ async function submitImport() {
     submitting.value = false
   }
 }
+
+function decodeBase64Url(input: string): string {
+  const base64 = input.replace(/-/g, '+').replace(/_/g, '/')
+  const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
+  const binary = atob(padded)
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0))
+  return new TextDecoder().decode(bytes)
+}
+
+onMounted(() => {
+  if (typeof window === 'undefined') return
+  const hash = window.location.hash || ''
+  if (hash.startsWith('#ucas=')) {
+    try {
+      const decoded = decodeBase64Url(hash.slice('#ucas='.length))
+      if (decoded.trim()) {
+        rawInput.value = decoded
+        maskNotice.value = '已从 ForkCraft 采集插件载入对话内容，请检查脱敏结果并勾选确认项后提交。'
+      }
+    } catch {
+      // 忽略非法 hash，保持空白导入页
+    }
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  }
+})
 </script>
 
 <template>

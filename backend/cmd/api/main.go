@@ -69,6 +69,7 @@ func main() {
 	moderator := redactor.NewModeratorFromEnv(cfg.ModerationMock)
 	visibilityHandler := handler.NewVisibilityHandlerWithModerator(pool, cfg, moderator)
 	publicHandler := handler.NewPublicHandler(pool, cfg)
+	extensionHandler := handler.NewExtensionHandler()
 	replayHandler := handler.NewReplayHandler(pool, cfg)
 	optimizeHandler := handler.NewOptimizeHandler(pool, cfg)
 	billingHandler := handler.NewBillingHandler(pool)
@@ -115,6 +116,7 @@ func main() {
 
 	mux.HandleFunc("GET /api/v1/public/explore", publicHandler.Explore)
 	mux.HandleFunc("GET /api/v1/public/projects/{slug}", publicHandler.ProjectDetail)
+	mux.HandleFunc("GET /api/v1/public/extension/adapters", extensionHandler.Adapters)
 
 	handler := recoverMiddleware(logger)(requestIDMiddleware(accessLogMiddleware(logger)(mux)))
 

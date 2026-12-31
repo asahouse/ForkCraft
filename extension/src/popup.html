@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ForkCraft 对话采集器</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 360px;
+      padding: 14px;
+      background: #F4F4F4;
+      color: #222222;
+      font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .card {
+      background: #FFFFFF;
+      border: 1px solid #E8E8E8;
+      border-radius: 3px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .brand-title { font-size: 15px; font-weight: 800; color: #222222; }
+    .brand-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 3px;
+      background: #FA5C5C;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+    .sub { color: #606060; font-size: 12px; margin: 0; }
+    .row { display: flex; align-items: center; gap: 8px; }
+    .row-between { justify-content: space-between; }
+    label { font-size: 12px; color: #606060; display: block; margin-bottom: 4px; }
+    input[type='text'] {
+      width: 100%;
+      padding: 6px 8px;
+      border: 1px solid #DADADA;
+      border-radius: 3px;
+      font-size: 12px;
+      color: #222222;
+      background: #FFFFFF;
+      outline: none;
+    }
+    input[type='text']:focus { border-color: #FA5C5C; }
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 3px;
+      border: 1px solid transparent;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: #FA5C5C; color: #FFFFFF; }
+    .btn-primary:hover:not(:disabled) { background: #E94D4D; }
+    .btn-secondary { background: #FFFFFF; border-color: #DADADA; color: #222222; }
+    .btn-secondary:hover:not(:disabled) { background: #FAFAFA; }
+    .btn-row { display: flex; gap: 8px; margin-top: 8px; }
+    .btn-row button { flex: 1; }
+    .status {
+      border-radius: 3px;
+      padding: 8px 10px;
+      font-size: 12px;
+      margin-bottom: 10px;
+      border: 1px solid #E8E8E8;
+      background: #F9F9F9;
+      color: #606060;
+      word-break: break-word;
+    }
+    .status.error { background: #FEF2F2; border-color: #FECACA; color: #991B1B; }
+    .status.ok { background: #ECFDF5; border-color: #BBF7D0; color: #166534; }
+    .status.warn { background: #FFFBEB; border-color: #F3DFA8; color: #92400E; }
+    .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .stat-box {
+      background: #F9F9F9;
+      border: 1px solid #E8E8E8;
+      border-radius: 3px;
+      padding: 6px 8px;
+      text-align: center;
+    }
+    .stat-num { font-weight: 800; font-size: 16px; font-variant-numeric: tabular-nums; color: #222222; }
+    .stat-label { font-size: 11px; color: #606060; }
+    .stat-num.high { color: #FA5C5C; }
+    .hit-list { margin: 8px 0 0; padding: 0; list-style: none; }
+    .hit-list li {
+      display: flex;
+      justify-content: space-between;
+      padding: 3px 0;
+      font-size: 12px;
+      color: #606060;
+      border-top: 1px dashed #E8E8E8;
+    }
+    .hit-tag { font-weight: 600; color: #222222; }
+    .hit-high { color: #C62828; }
+    .hit-medium { color: #946200; }
+    .divider { height: 1px; background: #E8E8E8; margin: 10px 0; }
+    .meta { font-size: 11px; color: #858585; }
+    .hidden { display: none; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  </style>
+</head>
+<body>
+  <div class="brand">
+    <div class="brand-title"><span class="brand-dot"></span>ForkCraft 对话采集器</div>
+    <span class="meta" id="adapterMeta">适配器加载中…</span>
+  </div>
+
+  <div id="statusBar" class="status">打开任意支持的对话页面后，点击下方按钮提取当前对话。</div>
+
+  <div class="card">
+    <button id="extractBtn" type="button" class="btn-primary">提取当前对话</button>
+    <div class="divider"></div>
+    <label for="originInput">主站地址（用于拉取热更新配置与打开导入页）</label>
+    <div class="row">
+      <input id="originInput" type="text" placeholder="https://forkcraft.cn" />
+      <button id="saveOriginBtn" type="button" class="btn-secondary" style="width:auto;white-space:nowrap;">保存</button>
+    </div>
+    <button id="refreshBtn" type="button" class="btn-secondary" style="margin-top:8px;">刷新适配器配置（24 小时缓存）</button>
+  </div>
+
+  <div id="summaryCard" class="card hidden">
+    <div class="row row-between">
+      <strong id="pageTitle" style="font-size:13px;"></strong>
+      <span class="meta" id="platformLabel"></span>
+    </div>
+    <p class="sub" id="summaryLine" style="margin-top:4px;"></p>
+    <div class="divider"></div>
+    <div class="stat-grid">
+      <div class="stat-box">
+        <div class="stat-num" id="roundCount">0</div>
+        <div class="stat-label">对话轮次</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" id="artifactCount">0</div>
+        <div class="stat-label">产物数量</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" id="hitCount">0</div>
+        <div class="stat-label">脱敏命中</div>
+      </div>
+    </div>
+    <ul id="hitList" class="hit-list hidden"></ul>
+    <div class="divider"></div>
+    <button id="maskBtn" type="button" class="btn-secondary">一键打码</button>
+    <div class="btn-row">
+      <button id="copyBtn" type="button" class="btn-primary" disabled>复制 UCAS JSON</button>
+      <button id="importBtn" type="button" class="btn-secondary" disabled>打开导入页</button>
+    </div>
+  </div>
+
+  <script src="adapters.js"></script>
+  <script src="redactor.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

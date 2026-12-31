@@ -6,6 +6,7 @@ import { useReplayStream } from '~/composables/useReplayStream'
 import { estimateTokens, summarizeNodeContent } from '~/utils/studio'
 import type { CompareSlot, StudioTreeNode } from '~/utils/studio'
 import type { CompressPayload } from '~/components/OptimizeDrawer.vue'
+import type { BattleCardModel } from '~/components/BattleCardExporter.vue'
 
 const route = useRoute()
 const config = useRuntimeConfig()
@@ -68,6 +69,47 @@ const judgeResult = ref<{
 const selectedOptions = computed(() =>
   MODEL_OPTIONS.filter((item) => selectedModelIds.value.includes(item.id))
 )
+
+const projectTitle = ref('AI 对话作品对比')
+const battleOpen = ref(false)
+const shareUrl = computed(() => {
+  if (typeof window === 'undefined') return ''
+  return `${window.location.origin}/studio/${encodeURIComponent(projectId.value || 'demo')}`
+})
+
+const battleModels = computed<BattleCardModel[]>(() => {
+  const rankings = judgeResult.value?.model_rankings || []
+  const activeSlots = slots.value.filter(
+    (slot) => slot.metrics !== null || slot.content.trim() !== '' || slot.artifact !== null
+  )
+  const sourceSlots = activeSlots.length > 0
+    ? activeSlots
+    : selectedOptions.value.map((opt, idx) => ({
+        slot_id: `slot_${idx}`,
+        provider: opt.provider,
+        provider_label: opt.provider_label,
+        model_name: opt.model_name,
+        status: 'idle' as const,
+        reasoning: '',
+        content: '',
+        artifact: null,
+        metrics: null,
+        error: null
+      }))
+  return sourceSlots.slice(0, 3).map((slot) => {
+    const ranking = rankings.find(
+      (item) =>
+        (slot.metrics?.assistant_node_id && item.node_id === slot.metrics.assistant_node_id) ||
+        item.model_name === slot.model_name
+    )
+    return {
+      model_name: slot.model_name,
+      cost_cny: slot.metrics ? slot.metrics.est_cost_cny : null,
+      overall_score: ranking ? ranking.overall_score : null,
+      dimensions: ranking ? ranking.dimensions : null
+    }
+  })
+})
 
 const replay = useReplayStream({
   apiBase: apiBase.value,
@@ -350,6 +392,9 @@ onMounted(async () => {
     })
     if (!res.ok) return
     const payload = await res.json()
+    if (typeof payload?.data?.title === 'string' && payload.data.title.trim()) {
+      projectTitle.value = payload.data.title.trim()
+    }
     const nodes = payload?.data?.nodes
     if (Array.isArray(nodes) && nodes.length > 0) {
       upstreamNodes.value = nodes.slice(-20).map((n: Record<string, unknown>, idx: number) => {
@@ -383,6 +428,9 @@ onMounted(async () => {
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <button type="button" class="fc-btn fc-btn-sm" @click="battleOpen = true">
+          导出战报
+        </button>
         <button type="button" class="fc-btn fc-btn-sm" :disabled="judging || replay.isStreaming.value" @click="handleJudge">
           {{ judging ? '评分中…' : 'AI 5 维评分' }}
         </button>
@@ -512,6 +560,14 @@ onMounted(async () => {
       :result="compressResult"
       @close="compressOpen = false"
       @apply="applyCompressedPrompt"
+    />
+
+    <BattleCardExporter
+      :open="battleOpen"
+      :title="projectTitle"
+      :models="battleModels"
+      :share-url="shareUrl"
+      @close="battleOpen = false"
     />
   </div>
 </template>
