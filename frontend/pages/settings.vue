@@ -1,132 +1,284 @@
 <script setup lang="ts">
-const STORAGE_KEY = 'forkcraft_byok_config_v1'
+import { computed, onMounted, ref } from 'vue'
+import { useAuthModal } from '~/composables/useAuth'
+import { useByok } from '~/composables/useByok'
+import type { ByokPresetId } from '~/composables/useByok'
 
-const providerPresets = [
-  { name: '硅基流动 (SiliconFlow)', baseUrl: 'https://api.siliconflow.cn/v1' },
-  { name: '阿里云百炼 (DashScope)', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
-  { name: '火山方舟 (Volcengine)', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3' },
-  { name: 'DeepSeek 官方', baseUrl: 'https://api.deepseek.com/v1' }
-]
+const config = useRuntimeConfig()
+const { openAuthModal } = useAuthModal()
+const byok = useByok()
 
+const apiBase = computed(() => String(config.public.apiBase || '/api'))
+
+const selectedPreset = ref<ByokPresetId>('siliconflow')
 const baseUrl = ref('https://api.siliconflow.cn/v1')
 const apiKey = ref('')
 const modelName = ref('deepseek-ai/DeepSeek-V3')
-const saveNotice = ref('')
+const byokMsg = ref<{ type: 'ok' | 'error'; text: string } | null>(null)
+const savedMask = ref('')
 
-onMounted(() => {
+const redeemCode = ref('')
+const redeeming = ref(false)
+const redeemMsg = ref<{ type: 'ok' | 'error'; text: string } | null>(null)
+const balanceCredits = ref<number | null>(null)
+const ledgerItems = ref<Array<{ reason: string; delta: number; balance_after: number; created_at: string }>>([])
+
+function applyPreset(presetId: Exclude<ByokPresetId, 'custom'>) {
+  const preset = byok.getPreset(presetId)
+  if (!preset) return
+  selectedPreset.value = preset.id
+  baseUrl.value = preset.base_url
+  modelName.value = preset.default_model
+  byokMsg.value = null
+}
+
+function saveByok() {
+  byokMsg.value = null
+  const urlCheck = byok.validateBaseUrl(baseUrl.value)
+  if (!urlCheck.ok) {
+    byokMsg.value = { type: 'error', text: urlCheck.error }
+    return
+  }
+  const result = byok.save({
+    preset: selectedPreset.value,
+    base_url: urlCheck.normalized,
+    api_key: apiKey.value.trim(),
+    model_name: modelName.value.trim()
+  })
+  if (!result.ok || !result.config) {
+    byokMsg.value = { type: 'error', text: result.error || '保存失败，请检查输入内容。' }
+    return
+  }
+  savedMask.value = byok.maskApiKey(result.config.api_key)
+  byokMsg.value = { type: 'ok', text: '已保存至当前浏览器本地存储。' }
+}
+
+function clearByok() {
+  byok.clear()
+  apiKey.value = ''
+  savedMask.value = ''
+  byokMsg.value = { type: 'ok', text: '已清除本地保存的模型密钥。' }
+}
+
+async function fetchLedger() {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      if (parsed.baseUrl) baseUrl.value = parsed.baseUrl
-      if (parsed.apiKey) apiKey.value = parsed.apiKey
-      if (parsed.modelName) modelName.value = parsed.modelName
+    const res = await fetch(`${apiBase.value}/v1/billing/ledger`, { credentials: 'include' })
+    if (res.status === 401) return
+    if (!res.ok) return
+    const payload = await res.json()
+    if (payload?.code === 0 && payload?.data) {
+      if (typeof payload.data.balance === 'number') {
+        balanceCredits.value = payload.data.balance
+      }
+      if (Array.isArray(payload.data.items)) {
+        ledgerItems.value = payload.data.items
+      }
     }
   } catch {
-    // 忽略本地解析异常
+    // 账本接口尚未启用或网络异常时静默保留空态
   }
+}
+
+async function handleRedeem() {
+  redeemMsg.value = null
+  const code = redeemCode.value.trim()
+  if (!code) {
+    redeemMsg.value = { type: 'error', text: '请输入 16 位充值卡密。' }
+    return
+  }
+  redeeming.value = true
+  try {
+    const res = await fetch(`${apiBase.value}/v1/billing/redeem`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code })
+    })
+    const payload = await res.json().catch(() => null)
+    if (res.status === 401 || payload?.code === 40101) {
+      redeemMsg.value = { type: 'error', text: '请先登录后再兑换充值卡密。' }
+      openAuthModal()
+      return
+    }
+    if (!res.ok || payload?.code !== 0) {
+      redeemMsg.value = { type: 'error', text: payload?.message || '卡密无效或暂不可用，请核对后重试。' }
+      return
+    }
+    if (typeof payload?.data?.credit_balance === 'number') {
+      balanceCredits.value = payload.data.credit_balance
+    }
+    redeemCode.value = ''
+    redeemMsg.value = { type: 'ok', text: '兑换成功，积分已实时到账。' }
+    await fetchLedger()
+  } catch {
+    redeemMsg.value = { type: 'error', text: '当前服务暂不可达，请稍后再试。' }
+  } finally {
+    redeeming.value = false
+  }
+}
+
+const formattedBalance = computed(() => {
+  if (balanceCredits.value === null) return '登录后查看'
+  return `${balanceCredits.value} 积分（¥${(balanceCredits.value / 100).toFixed(2)}）`
 })
 
-function saveLocalConfig() {
-  try {
-    window.localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        baseUrl: baseUrl.value.trim(),
-        apiKey: apiKey.value.trim(),
-        modelName: modelName.value.trim()
-      })
-    )
-    saveNotice.value = '已保存到当前浏览器（不会上传至服务器）'
-  } catch {
-    saveNotice.value = '浏览器本地存储不可用，请检查隐私模式设置'
+onMounted(() => {
+  const existing = byok.load()
+  if (existing) {
+    selectedPreset.value = existing.preset
+    baseUrl.value = existing.base_url
+    apiKey.value = existing.api_key
+    modelName.value = existing.model_name
+    savedMask.value = byok.maskApiKey(existing.api_key)
   }
-}
-
-function clearLocalConfig() {
-  window.localStorage.removeItem(STORAGE_KEY)
-  apiKey.value = ''
-  saveNotice.value = '已清空本地保存的密钥配置'
-}
+  void fetchLedger()
+})
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8">
-    <h1 class="text-2xl font-bold text-[#222222] sm:text-3xl">账号与密钥设置</h1>
-    <p class="mt-2 text-sm text-[#606060]">
-      填写你自己的模型服务密钥，可在对比实验中使用个人额度；密钥只保存在当前浏览器本地。
-    </p>
+  <div class="mx-auto max-w-[1060px] px-5 py-6">
+    <h1 class="text-2xl font-black text-[#222222]">账号、密钥与余额</h1>
 
-    <div class="mt-5 rounded-[3px] border border-[#BFE3CB] bg-[#F0FAF3] p-4 text-xs leading-relaxed text-[#166534]">
-      <p class="font-semibold">本地密钥安全说明</p>
-      <p class="mt-1">
-        您填写的 API Key <strong>仅保存在当前浏览器本地</strong>，不会上传到服务器保存，也不会写入任何访问日志。
-        发起对比时仅在当次请求中临时使用，清空本地密钥后立即失效。
-      </p>
+    <div class="mt-4 rounded-[3px] border border-[#BBF7D0] bg-[#ECFDF5] px-4 py-3 text-xs leading-relaxed text-[#166534]">
+      <strong>本地安全承诺：</strong>您填写的模型 API Key <strong>仅保存在当前浏览器本地</strong>，发起对比时仅用于转发当次请求，服务端不保存、不记录任何密钥内容。
     </div>
 
-    <div class="fc-card mt-6 space-y-5 p-6">
-      <div>
-        <span class="block text-xs font-medium text-[#222222]">常用平台快捷填入</span>
-        <div class="mt-2 flex flex-wrap gap-2">
-          <button
-            v-for="preset in providerPresets"
-            :key="preset.name"
-            type="button"
-            class="rounded-[3px] border border-[#DADADA] bg-white px-3 py-1.5 text-xs text-[#606060] transition-colors hover:border-[#FA5C5C] hover:text-[#FA5C5C]"
-            @click="baseUrl = preset.baseUrl"
-          >
-            {{ preset.name }}
-          </button>
+    <div class="mt-5 grid gap-5 md:grid-cols-2">
+      <!-- 左侧：BYOK 密钥配置 -->
+      <section class="fc-card p-5">
+        <div class="flex items-center justify-between gap-2 border-b border-[#E8E8E8] pb-3">
+          <h2 class="text-base font-bold text-[#222222]">我的模型 API Key</h2>
+          <span v-if="savedMask" class="fc-badge fc-num bg-[#ECFDF5] text-[#166534]">已保存 {{ savedMask }}</span>
         </div>
-      </div>
 
-      <div>
-        <label for="byok-base-url" class="mb-1.5 block text-xs font-medium text-[#222222]">API 地址</label>
-        <input
-          id="byok-base-url"
-          v-model="baseUrl"
-          type="url"
-          placeholder="https://api.siliconflow.cn/v1"
-          class="fc-input font-mono text-xs"
-        />
-      </div>
-
-      <div>
-        <label for="byok-model" class="mb-1.5 block text-xs font-medium text-[#222222]">默认模型名称</label>
-        <input
-          id="byok-model"
-          v-model="modelName"
-          type="text"
-          placeholder="deepseek-ai/DeepSeek-V3"
-          class="fc-input font-mono text-xs"
-        />
-      </div>
-
-      <div>
-        <label for="byok-key" class="mb-1.5 block text-xs font-medium text-[#222222]">API Key（仅保存在本机浏览器）</label>
-        <input
-          id="byok-key"
-          v-model="apiKey"
-          type="password"
-          autocomplete="off"
-          placeholder="请输入你的 API Key"
-          class="fc-input font-mono text-xs"
-        />
-      </div>
-
-      <div class="flex flex-wrap items-center justify-between gap-3 border-t border-[#E8E8E8] pt-4">
-        <button type="button" class="fc-btn fc-btn-secondary px-3.5 py-2 text-xs" @click="clearLocalConfig">
-          清空本地密钥
-        </button>
-
-        <div class="flex items-center gap-3">
-          <span v-if="saveNotice" class="text-xs text-[#16A34A]">{{ saveNotice }}</span>
-          <button type="button" class="fc-btn fc-btn-primary px-4 py-2 text-xs" @click="saveLocalConfig">
-            仅保存到本地浏览器
-          </button>
+        <div class="mt-4">
+          <p class="mb-2 text-xs font-semibold text-[#606060]">快捷预设</p>
+          <div class="flex flex-wrap gap-2">
+            <button
+              v-for="preset in byok.presets"
+              :key="preset.id"
+              type="button"
+              class="fc-btn fc-btn-sm"
+              :class="selectedPreset === preset.id ? '!border-[#FA5C5C] !bg-[#FFF0F0] !text-[#FA5C5C]' : ''"
+              @click="applyPreset(preset.id)"
+            >
+              <ModelCostBadge :model-name="preset.default_model" />
+              <span>{{ preset.short_name }}</span>
+            </button>
+          </div>
         </div>
-      </div>
+
+        <div class="mt-4 space-y-3">
+          <div>
+            <label class="mb-1 block text-xs font-bold text-[#222222]" for="byok-url">接口地址（Base URL）</label>
+            <input
+              id="byok-url"
+              v-model="baseUrl"
+              type="url"
+              class="fc-input fc-num"
+              placeholder="https://api.siliconflow.cn/v1"
+              @input="selectedPreset = 'custom'"
+            />
+          </div>
+
+          <div>
+            <label class="mb-1 block text-xs font-bold text-[#222222]" for="byok-model">默认模型名</label>
+            <input
+              id="byok-model"
+              v-model="modelName"
+              type="text"
+              class="fc-input fc-num"
+              placeholder="deepseek-ai/DeepSeek-V3"
+            />
+          </div>
+
+          <div>
+            <label class="mb-1 block text-xs font-bold text-[#222222]" for="byok-key">API Key</label>
+            <input
+              id="byok-key"
+              v-model="apiKey"
+              type="password"
+              autocomplete="off"
+              class="fc-input fc-num"
+              placeholder="sk-..."
+            />
+          </div>
+        </div>
+
+        <p
+          v-if="byokMsg"
+          class="mt-3 rounded-[3px] px-3 py-2 text-xs"
+          :class="byokMsg.type === 'ok' ? 'bg-[#ECFDF5] text-[#166534]' : 'bg-[#FEF2F2] text-[#991B1B]'"
+          role="status"
+        >
+          {{ byokMsg.text }}
+        </p>
+
+        <div class="mt-4 flex items-center gap-2">
+          <button type="button" class="fc-btn fc-btn-primary" @click="saveByok">保存到当前浏览器</button>
+          <button type="button" class="fc-btn" @click="clearByok">清除</button>
+        </div>
+      </section>
+
+      <!-- 右侧：余额与充值卡密 -->
+      <section class="fc-card p-5">
+        <div class="flex items-center justify-between gap-2 border-b border-[#E8E8E8] pb-3">
+          <h2 class="text-base font-bold text-[#222222]">余额与充值卡密</h2>
+          <span class="fc-num text-xs text-[#858585]">100 积分 = ¥1.00</span>
+        </div>
+
+        <div class="fc-subpanel mt-4 p-4">
+          <div class="text-xs text-[#858585]">当前可用余额</div>
+          <div class="fc-num mt-1 text-2xl font-black text-[#222222]">{{ formattedBalance }}</div>
+        </div>
+
+        <form class="mt-4 flex gap-2" @submit.prevent="handleRedeem">
+          <input
+            v-model="redeemCode"
+            type="text"
+            class="fc-input fc-num flex-1"
+            placeholder="输入 16 位充值卡密"
+            :disabled="redeeming"
+          />
+          <button type="submit" class="fc-btn fc-btn-primary shrink-0" :disabled="redeeming">
+            {{ redeeming ? '兑换中…' : '兑换' }}
+          </button>
+        </form>
+
+        <p
+          v-if="redeemMsg"
+          class="mt-3 rounded-[3px] px-3 py-2 text-xs"
+          :class="redeemMsg.type === 'ok' ? 'bg-[#ECFDF5] text-[#166534]' : 'bg-[#FEF2F2] text-[#991B1B]'"
+          role="status"
+        >
+          {{ redeemMsg.text }}
+        </p>
+
+        <div class="mt-5">
+          <h3 class="mb-2 text-xs font-bold text-[#606060]">最近收支流水</h3>
+          <div v-if="ledgerItems.length === 0" class="rounded-[3px] border border-dashed border-[#DADADA] px-3 py-4 text-center text-xs text-[#858585]">
+            暂无消费记录
+          </div>
+          <table v-else class="w-full border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-[#E8E8E8] text-left text-[#858585]">
+                <th class="py-1.5 font-medium">原因</th>
+                <th class="py-1.5 font-medium">变动</th>
+                <th class="py-1.5 font-medium">余额</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(item, idx) in ledgerItems" :key="idx" class="border-b border-[#F0F0F0]">
+                <td class="py-1.5 text-[#222222]">{{ item.reason }}</td>
+                <td class="fc-num py-1.5 font-bold" :class="item.delta >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'">
+                  {{ item.delta >= 0 ? '+' : '' }}{{ item.delta }}
+                </td>
+                <td class="fc-num py-1.5 text-[#606060]">{{ item.balance_after }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   </div>
 </template>
