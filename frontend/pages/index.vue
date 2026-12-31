@@ -128,10 +128,6 @@ function expandRail() {
   sidebarMode.value = 'expanded'
 }
 
-function collapseRail() {
-  sidebarMode.value = 'collapsed'
-}
-
 function closeDrawer() {
   drawerOpen.value = false
 }
@@ -670,18 +666,19 @@ useSeoMeta({
         class="fc-sidebar fc-sidebar-full"
         aria-label="作品筛选"
       >
-        <button
-          type="button"
-          class="fc-sidebar-collapse"
-          title="收起为图标栏"
-          aria-label="收起为图标栏"
-          @click="collapseRail"
-        >
-          « 收起
-        </button>
-
         <div class="fc-side-group">
-          <h3>作品类型</h3>
+          <div class="fc-side-group-head">
+            <h3>作品类型</h3>
+            <button
+              type="button"
+              class="fc-sidebar-collapse"
+              title="收起为图标栏"
+              aria-label="收起为图标栏"
+              @click="sidebarMode = 'collapsed'"
+            >
+              « 收起
+            </button>
+          </div>
           <ul class="fc-side-list">
             <li v-for="cat in categories" :key="cat.key">
               <button
@@ -1068,6 +1065,28 @@ useSeoMeta({
       </main>
     </div>
 
+    <button
+      v-if="!drawerOpen"
+      type="button"
+      class="fc-edge-handle"
+      title="展开筛选侧栏"
+      aria-label="展开筛选侧栏"
+      @click="openDrawer"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M9 6l6 6-6 6" />
+      </svg>
+      <span>筛选</span>
+    </button>
+
     <div v-if="drawerOpen" class="fc-drawer-root" role="dialog" aria-modal="true" aria-label="作品筛选面板">
       <div class="fc-drawer-backdrop" @click="closeDrawer"></div>
       <aside class="fc-drawer-panel">
@@ -1265,7 +1284,6 @@ useSeoMeta({
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  align-self: flex-start;
   gap: 4px;
   padding: 4px 8px;
   border: 1px solid #e2e2e2;
@@ -1325,6 +1343,56 @@ useSeoMeta({
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: #858585;
+}
+
+.fc-side-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.fc-side-group-head h3 {
+  margin: 0;
+}
+
+.fc-edge-handle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  position: fixed;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 35;
+  padding: 10px 4px;
+  border: 1px solid #dadada;
+  border-left: none;
+  border-radius: 0 6px 6px 0;
+  background: #ffffff;
+  color: #606060;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  writing-mode: vertical-rl;
+  cursor: pointer;
+  box-shadow: 1px 1px 4px rgba(0, 0, 0, 0.08);
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.fc-edge-handle svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.fc-edge-handle:hover {
+  border-color: #fa5c5c;
+  color: #fa5c5c;
 }
 
 .fc-side-list {
@@ -1783,6 +1851,10 @@ useSeoMeta({
   }
 
   .fc-mobile-filter-btn {
+    display: inline-flex;
+  }
+
+  .fc-edge-handle {
     display: inline-flex;
   }
 }
