@@ -21,6 +21,11 @@ func UserIDFromContext(ctx context.Context) (string, bool) {
 	return id, ok && id != ""
 }
 
+// RequireAuth is the explicit route guard for authenticated endpoints.
+func RequireAuth(secret []byte) func(http.Handler) http.Handler {
+	return Middleware(secret)
+}
+
 // Middleware authenticates requests exclusively from the fc_token HttpOnly cookie.
 // Forgeable headers such as X-User-ID are never trusted.
 func Middleware(secret []byte) func(http.Handler) http.Handler {

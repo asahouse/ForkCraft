@@ -97,6 +97,20 @@ func WriteErrorWithMessage(w http.ResponseWriter, status int, code int, requestI
 	})
 }
 
+// WriteErrorWithData emits an error envelope carrying structured validation data.
+// Data must never contain user-supplied raw content or secrets.
+func WriteErrorWithData(w http.ResponseWriter, status int, code int, requestID string, message string, data any) {
+	if message == "" {
+		message = MessageForCode(code)
+	}
+	writeEnvelope(w, status, Envelope{
+		Code:      code,
+		Message:   message,
+		RequestID: requestID,
+		Data:      data,
+	})
+}
+
 func writeEnvelope(w http.ResponseWriter, status int, env Envelope) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)

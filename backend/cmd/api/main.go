@@ -21,6 +21,7 @@ import (
 	"forkcraft/backend/internal/auth"
 	"forkcraft/backend/internal/config"
 	"forkcraft/backend/internal/db"
+	"forkcraft/backend/internal/handler"
 	"forkcraft/backend/internal/httpx"
 )
 
@@ -85,6 +86,9 @@ func main() {
 	}
 
 	authHandler := auth.NewHandler(pool, cfg)
+	importHandler := handler.NewImportHandler(pool)
+	visibilityHandler := handler.NewVisibilityHandler(pool, cfg)
+	requireAuth := auth.RequireAuth([]byte(cfg.JWTSecret))
 
 	mux := http.NewServeMux()
 
@@ -116,6 +120,9 @@ func main() {
 
 	mux.HandleFunc("POST /api/v1/auth/register", authHandler.Register)
 	mux.HandleFunc("POST /api/v1/auth/login", authHandler.Login)
+
+	mux.Handle("POST /api/v1/import/ucas", requireAuth(http.HandlerFunc(importHandler.Import)))
+	mux.Handle("PATCH /api/v1/projects/{id}/visibility", requireAuth(http.HandlerFunc(visibilityHandler.Update)))
 
 	// Placeholder public explore endpoint for Nuxt 3 SSR integration.
 	mux.HandleFunc("GET /api/v1/public/explore", func(w http.ResponseWriter, r *http.Request) {
