@@ -40,6 +40,7 @@ const upstreamNodes = ref<StudioTreeNode[]>([
 ])
 
 const prunedNodeIds = ref<string[]>([])
+const prunerOpen = ref(false)
 const anchorMode = ref<'full' | 'recent2' | 'fresh'>('full')
 const selectedModelIds = ref<string[]>(['deepseek-v3', 'qwen-max', 'doubao-pro'])
 const billingMode = ref<'credits' | 'byok'>('credits')
@@ -495,12 +496,35 @@ onMounted(async () => {
       {{ statusBanner.text }}
     </div>
 
+    <button
+      type="button"
+      class="mb-3 flex w-full items-center justify-between gap-2 rounded-[3px] border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2 text-xs font-semibold text-[#606060] transition-colors hover:bg-[#F4F4F4] lg:hidden"
+      :aria-expanded="prunerOpen"
+      @click="prunerOpen = !prunerOpen"
+    >
+      <span>{{ prunerOpen ? '收起上游对话裁剪' : '展开上游对话裁剪（' + upstreamNodes.length + ' 轮）' }}</span>
+      <span class="fc-num inline-flex items-center gap-1 text-[11px] text-[#8A8A8A]">
+        {{ upstreamNodes.length }}
+        <svg
+          class="h-3.5 w-3.5 transition-transform"
+          :class="prunerOpen ? 'rotate-180' : ''"
+          viewBox="0 0 20 20"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.06l3.71-3.83a.75.75 0 111.08 1.04l-4.25 4.39a.75.75 0 01-1.08 0L5.21 8.27a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+        </svg>
+      </span>
+    </button>
+
     <div class="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
-      <ContextPruner
-        v-model="prunedNodeIds"
-        :nodes="upstreamNodes"
-        :disabled="replay.isStreaming.value"
-      />
+      <div :class="prunerOpen ? 'block' : 'hidden lg:block'" class="min-w-0">
+        <ContextPruner
+          v-model="prunedNodeIds"
+          :nodes="upstreamNodes"
+          :disabled="replay.isStreaming.value"
+        />
+      </div>
 
       <div class="min-w-0 space-y-4">
         <section class="fc-card p-4">

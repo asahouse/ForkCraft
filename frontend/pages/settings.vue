@@ -159,27 +159,27 @@ onMounted(() => {
       <strong>本地安全承诺：</strong>您填写的模型 API Key <strong>仅保存在当前浏览器本地</strong>，发起对比时仅用于转发当次请求，服务端不保存、不记录任何密钥内容。
     </div>
 
-    <div class="mt-5 grid gap-5 md:grid-cols-2">
+    <div class="mt-5 grid min-w-0 gap-5 md:grid-cols-2">
       <!-- 左侧：BYOK 密钥配置 -->
-      <section class="fc-card p-5">
-        <div class="flex items-center justify-between gap-2 border-b border-[#E8E8E8] pb-3">
+      <section class="fc-card min-w-0 p-5">
+        <div class="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[#E8E8E8] pb-3">
           <h2 class="text-base font-bold text-[#222222]">我的模型 API Key</h2>
-          <span v-if="savedMask" class="fc-badge fc-num bg-[#ECFDF5] text-[#166534]">已保存 {{ savedMask }}</span>
+          <span v-if="savedMask" class="fc-badge fc-num min-w-0 max-w-full truncate bg-[#ECFDF5] text-[#166534]">已保存 {{ savedMask }}</span>
         </div>
 
         <div class="mt-4">
           <p class="mb-2 text-xs font-semibold text-[#606060]">快捷预设</p>
-          <div class="grid grid-cols-2 gap-2">
+          <div class="grid min-w-0 grid-cols-2 gap-2">
             <button
               v-for="preset in byok.presets"
               :key="preset.id"
               type="button"
-              class="fc-btn fc-btn-sm"
+              class="fc-btn fc-btn-sm min-w-0"
               :class="selectedPreset === preset.id ? '!border-[#FA5C5C] !bg-[#FFF0F0] !text-[#FA5C5C]' : ''"
               @click="applyPreset(preset.id)"
             >
               <ModelCostBadge :model-name="preset.default_model" />
-              <span>{{ preset.short_name }}</span>
+              <span class="min-w-0 truncate">{{ preset.short_name }}</span>
             </button>
           </div>
         </div>
@@ -230,29 +230,29 @@ onMounted(() => {
           {{ byokMsg.text }}
         </p>
 
-        <div class="mt-4 flex items-center gap-2">
-          <button type="button" class="fc-btn fc-btn-primary" @click="saveByok">保存到当前浏览器</button>
+        <div class="mt-4 flex min-w-0 flex-wrap items-center gap-2">
+          <button type="button" class="fc-btn fc-btn-primary min-w-0" @click="saveByok">保存到当前浏览器</button>
           <button type="button" class="fc-btn fc-btn-secondary hover:!border-[#FECACA] hover:!bg-[#FEF2F2] hover:!text-[#DC2626]" @click="clearByok">清除</button>
         </div>
       </section>
 
       <!-- 右侧：余额与充值卡密 -->
-      <section class="fc-card p-5">
-        <div class="flex items-center justify-between gap-2 border-b border-[#E8E8E8] pb-3">
+      <section class="fc-card min-w-0 p-5">
+        <div class="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[#E8E8E8] pb-3">
           <h2 class="text-base font-bold text-[#222222]">余额与充值卡密</h2>
-          <span class="fc-num text-xs text-[#858585]">100 积分 = ¥1.00</span>
+          <span class="fc-num min-w-0 text-xs text-[#858585]">100 积分 = ¥1.00</span>
         </div>
 
-        <div class="fc-subpanel mt-4 p-4">
+        <div class="fc-subpanel mt-4 min-w-0 p-4">
           <div class="text-xs text-[#858585]">当前可用余额</div>
-          <div class="fc-num mt-1 text-2xl font-black text-[#222222]">{{ formattedBalance }}</div>
+          <div class="fc-num mt-1 break-words text-2xl font-black text-[#222222]">{{ formattedBalance }}</div>
         </div>
 
-        <form class="mt-4 flex gap-2" @submit.prevent="handleRedeem">
+        <form class="mt-4 flex min-w-0 flex-wrap gap-2" @submit.prevent="handleRedeem">
           <input
             v-model="redeemCode"
             type="text"
-            class="fc-input fc-num flex-1"
+            class="fc-input fc-num min-w-0 flex-1 basis-40"
             placeholder="输入 16 位充值卡密"
             :disabled="redeeming"
           />
@@ -275,24 +275,26 @@ onMounted(() => {
           <div v-if="ledgerItems.length === 0" class="rounded-[3px] border border-dashed border-[#DADADA] px-3 py-4 text-center text-xs text-[#858585]">
             暂无消费记录
           </div>
-          <table v-else class="w-full border-collapse text-xs">
-            <thead>
-              <tr class="border-b border-[#E8E8E8] text-left text-[#858585]">
-                <th class="py-1.5 font-medium">原因</th>
-                <th class="py-1.5 font-medium">变动</th>
-                <th class="py-1.5 font-medium">余额</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(item, idx) in ledgerItems" :key="idx" class="border-b border-[#F0F0F0]">
-                <td class="py-1.5 text-[#222222]">{{ formatReason(item.reason) }}</td>
-                <td class="fc-num py-1.5 font-bold" :class="item.delta >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'">
-                  {{ item.delta >= 0 ? '+' : '' }}{{ item.delta }}
-                </td>
-                <td class="fc-num py-1.5 text-[#606060]">{{ item.balance_after }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <div v-else class="min-w-0 overflow-x-auto">
+            <table class="w-full min-w-[240px] border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-[#E8E8E8] text-left text-[#858585]">
+                  <th class="py-1.5 font-medium">原因</th>
+                  <th class="py-1.5 font-medium">变动</th>
+                  <th class="py-1.5 font-medium">余额</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(item, idx) in ledgerItems" :key="idx" class="border-b border-[#F0F0F0]">
+                  <td class="py-1.5 text-[#222222]">{{ formatReason(item.reason) }}</td>
+                  <td class="fc-num py-1.5 font-bold" :class="item.delta >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'">
+                    {{ item.delta >= 0 ? '+' : '' }}{{ item.delta }}
+                  </td>
+                  <td class="fc-num py-1.5 text-[#606060]">{{ item.balance_after }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
     </div>

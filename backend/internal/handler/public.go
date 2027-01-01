@@ -88,6 +88,7 @@ type publicProjectResponse struct {
 	Artifacts         []repo.ProjectArtifact `json:"artifacts"`
 	ModelFilings      []repo.ModelFiling     `json:"model_filings"`
 	ModelAttributions []modelAttribution     `json:"model_attributions"`
+	ForkedFrom        *repo.ForkedFromRef    `json:"forked_from,omitempty"`
 }
 
 // Explore handles GET /api/v1/public/explore.
@@ -263,6 +264,7 @@ func (h *PublicHandler) buildProjectResponse(detail *repo.ProjectDetail, isOwner
 		Artifacts:         artifacts,
 		ModelFilings:      filings,
 		ModelAttributions: attributions,
+		ForkedFrom:        detail.ForkedFrom,
 	}
 }
 

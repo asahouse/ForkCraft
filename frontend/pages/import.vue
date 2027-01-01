@@ -431,9 +431,9 @@ onMounted(() => {
     <div class="mt-6 grid grid-cols-1 gap-5 lg:grid-cols-2">
       <!-- 左侧：内容录入与基础设置 -->
       <section class="fc-card p-5">
-        <div class="flex items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 class="text-sm font-bold text-[#222222]">1. 导入对话内容</h2>
-          <div class="flex items-center gap-2">
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
             <button type="button" class="fc-btn fc-btn-secondary px-3 py-1.5 text-xs" @click="loadSample">
               载入示例对话
             </button>
@@ -477,22 +477,22 @@ onMounted(() => {
           ></textarea>
         </div>
 
-        <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
+        <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-stretch">
+          <div class="flex min-w-0 flex-col">
             <label for="source-platform" class="mb-1.5 block text-xs font-medium text-[#222222]">来源平台</label>
-            <select id="source-platform" v-model="sourcePlatform" class="fc-input">
+            <select id="source-platform" v-model="sourcePlatform" class="fc-input min-w-0 sm:flex-1">
               <option v-for="item in platforms" :key="item.id" :value="item.id">{{ item.label }}</option>
             </select>
           </div>
 
-          <div>
+          <div class="flex min-w-0 flex-col">
             <span class="mb-1.5 block text-xs font-medium text-[#222222]">作品类型</span>
-            <div class="grid grid-cols-1 gap-2">
+            <div class="grid min-w-0 flex-1 grid-cols-1 content-stretch gap-2 sm:grid-cols-2">
               <button
                 v-for="item in categories"
                 :key="item.id"
                 type="button"
-                class="flex flex-col items-start rounded-[3px] border px-3 py-2 text-left transition-colors"
+                class="flex h-full min-w-0 flex-col items-start rounded-[3px] border px-3 py-2 text-left transition-colors"
                 :class="
                   category === item.id
                     ? 'border-[#FA5C5C] bg-[#FFF7F7]'
@@ -501,10 +501,10 @@ onMounted(() => {
                 :aria-pressed="category === item.id"
                 @click="category = item.id"
               >
-                <span class="text-xs font-semibold" :class="category === item.id ? 'text-[#FA5C5C]' : 'text-[#222222]'">
+                <span class="max-w-full break-words text-xs font-semibold" :class="category === item.id ? 'text-[#FA5C5C]' : 'text-[#222222]'">
                   {{ item.label }}
                 </span>
-                <span class="mt-0.5 text-[11px] leading-snug text-[#858585]">{{ item.hint }}</span>
+                <span class="mt-0.5 max-w-full break-words text-[11px] leading-snug text-[#858585]">{{ item.hint }}</span>
               </button>
             </div>
           </div>

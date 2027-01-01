@@ -227,7 +227,7 @@ onMounted(async () => {
         <h1 class="text-xl font-black text-[#222222]">我的作品</h1>
         <p class="mt-1 text-xs text-[#606060]">管理你导入的公开作品、仅链接可见页面与私密草稿。</p>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
         <NuxtLink to="/settings" class="fc-btn fc-btn-secondary fc-btn-sm">账号与密钥</NuxtLink>
         <NuxtLink to="/import" class="fc-btn fc-btn-primary fc-btn-sm">上传新作品</NuxtLink>
       </div>
@@ -245,7 +245,7 @@ onMounted(async () => {
     </div>
 
     <template v-else>
-      <div class="mb-4 flex flex-wrap items-center gap-1.5">
+      <div class="mb-4 flex min-w-0 flex-wrap items-center gap-1.5">
         <button
           v-for="tab in [
             { id: 'all', label: '全部' },
@@ -255,7 +255,7 @@ onMounted(async () => {
           ]"
           :key="tab.id"
           type="button"
-          class="fc-btn fc-btn-sm"
+          class="fc-btn fc-btn-sm min-w-0"
           :class="filterVis === tab.id ? '!border-[#222222] !bg-[#222222] !text-white' : ''"
           @click="filterVis = tab.id as any"
         >
@@ -295,14 +295,14 @@ onMounted(async () => {
         <article
           v-for="proj in items"
           :key="proj.id"
-          class="fc-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+          class="fc-card flex min-w-0 flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
         >
           <div class="min-w-0 flex-1">
-            <div v-if="editingId === proj.id" class="flex flex-wrap items-center gap-2">
+            <div v-if="editingId === proj.id" class="flex min-w-0 flex-wrap items-center gap-2">
               <input
                 v-model="editingTitle"
                 type="text"
-                class="fc-input max-w-md py-1 text-sm"
+                class="fc-input min-w-0 max-w-md py-1 text-sm sm:flex-1"
                 maxlength="200"
                 @keyup.enter="saveRename(proj)"
                 @keyup.esc="cancelRename"
@@ -310,27 +310,27 @@ onMounted(async () => {
               <input
                 v-model="editingTags"
                 type="text"
-                class="fc-input max-w-md py-1 text-sm"
+                class="fc-input min-w-0 max-w-md py-1 text-sm sm:flex-1"
                 placeholder="标签，用逗号或空格分隔，最多 8 个"
                 @keyup.enter="saveRename(proj)"
                 @keyup.esc="cancelRename"
               />
               <button
                 type="button"
-                class="fc-btn fc-btn-primary fc-btn-sm"
+                class="fc-btn fc-btn-primary fc-btn-sm shrink-0"
                 :disabled="busyId === proj.id"
                 @click="saveRename(proj)"
               >
                 保存
               </button>
-              <button type="button" class="fc-btn fc-btn-sm" @click="cancelRename">取消</button>
+              <button type="button" class="fc-btn fc-btn-sm shrink-0" @click="cancelRename">取消</button>
             </div>
             <div v-else class="flex flex-wrap items-center gap-2">
-              <NuxtLink :to="`/p/${proj.slug}`" class="truncate text-sm font-bold text-[#222222] hover:text-[#FA5C5C]">
+              <NuxtLink :to="`/p/${proj.slug}`" class="min-w-0 max-w-full truncate text-sm font-bold text-[#222222] hover:text-[#FA5C5C]">
                 {{ proj.title }}
               </NuxtLink>
-              <span class="fc-badge" :class="visClass[proj.visibility]">{{ visLabel[proj.visibility] }}</span>
-              <span class="fc-badge bg-[#F4F4F4] text-[#606060]">{{ categoryLabel[proj.category] || proj.category }}</span>
+              <span class="fc-badge shrink-0" :class="visClass[proj.visibility]">{{ visLabel[proj.visibility] }}</span>
+              <span class="fc-badge shrink-0 bg-[#F4F4F4] text-[#606060]">{{ categoryLabel[proj.category] || proj.category }}</span>
             </div>
 
             <div v-if="proj.tags?.length" class="mt-1.5 flex flex-wrap items-center gap-1">
@@ -351,10 +351,10 @@ onMounted(async () => {
             </div>
           </div>
 
-          <div class="flex shrink-0 flex-wrap items-center gap-1.5">
+          <div class="flex min-w-0 flex-wrap items-center gap-1.5 sm:shrink-0 sm:justify-end">
             <select
               :value="proj.visibility"
-              class="fc-select !w-auto !py-1 text-xs"
+              class="fc-select min-w-0 max-w-full !w-auto !py-1 text-xs"
               :disabled="busyId === proj.id"
               aria-label="切换可见性"
               @change="changeVisibility(proj, ($event.target as HTMLSelectElement).value)"
@@ -364,25 +364,25 @@ onMounted(async () => {
               <option value="public">公开展示</option>
             </select>
 
-            <NuxtLink :to="`/p/${proj.slug}`" class="fc-btn fc-btn-sm">查看</NuxtLink>
-            <NuxtLink :to="`/studio/${proj.id}`" class="fc-btn fc-btn-sm">实验室</NuxtLink>
-            <button type="button" class="fc-btn fc-btn-sm" @click="startRename(proj)">编辑</button>
+            <NuxtLink :to="`/p/${proj.slug}`" class="fc-btn fc-btn-sm shrink-0">查看</NuxtLink>
+            <NuxtLink :to="`/studio/${proj.id}`" class="fc-btn fc-btn-sm shrink-0">实验室</NuxtLink>
+            <button type="button" class="fc-btn fc-btn-sm shrink-0" @click="startRename(proj)">编辑</button>
 
             <template v-if="confirmDeleteId === proj.id">
               <button
                 type="button"
-                class="fc-btn fc-btn-sm !border-[#DC2626] !bg-[#DC2626] !text-white"
+                class="fc-btn fc-btn-sm shrink-0 !border-[#DC2626] !bg-[#DC2626] !text-white"
                 :disabled="busyId === proj.id"
                 @click="deleteProject(proj)"
               >
                 确认删除
               </button>
-              <button type="button" class="fc-btn fc-btn-sm" @click="confirmDeleteId = null">取消</button>
+              <button type="button" class="fc-btn fc-btn-sm shrink-0" @click="confirmDeleteId = null">取消</button>
             </template>
             <button
               v-else
               type="button"
-              class="fc-btn fc-btn-sm !text-[#DC2626] hover:!border-[#FECACA] hover:!bg-[#FEF2F2]"
+              class="fc-btn fc-btn-sm shrink-0 !text-[#DC2626] hover:!border-[#FECACA] hover:!bg-[#FEF2F2]"
               @click="confirmDeleteId = proj.id"
             >
               删除

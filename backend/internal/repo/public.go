@@ -59,6 +59,12 @@ type ExploreResult struct {
 	CategoryCounts map[string]int `json:"category_counts"`
 }
 
+// ForkedFromRef points to the public/own parent project a fork was created from.
+type ForkedFromRef struct {
+	Slug  string `json:"slug"`
+	Title string `json:"title"`
+}
+
 // ProjectDetail returns everything needed by the public project SSR page.
 type ProjectDetail struct {
 	ID                string            `json:"id"`
@@ -80,6 +86,7 @@ type ProjectDetail struct {
 	ConversationNodes []ProjectNode     `json:"conversation_nodes"`
 	Artifacts         []ProjectArtifact `json:"artifacts"`
 	ModelFilings      []ModelFiling     `json:"model_filings"`
+	ForkedFrom        *ForkedFromRef    `json:"forked_from,omitempty"`
 }
 
 type ProjectNode struct {
@@ -357,12 +364,13 @@ func GetProjectBySlug(ctx context.Context, pool *db.Pool, slug string) (*Project
 	}
 
 	var detail ProjectDetail
+	var forkedFromID string
 	err := raw.QueryRow(ctx,
 		`SELECT id::text, owner_id::text, slug, title, COALESCE(summary, ''), category,
 		        COALESCE(tags, '{}'),
 		        visibility, audit_status, is_verified, COALESCE(cover_image_url, ''),
 		        COALESCE(default_node_id::text, ''), view_count, fork_count,
-		        created_at, updated_at
+		        created_at, updated_at, COALESCE(forked_from_id::text, '')
 		 FROM projects
 		 WHERE slug = $1 OR id::text = $1`,
 		slug,
@@ -371,7 +379,7 @@ func GetProjectBySlug(ctx context.Context, pool *db.Pool, slug string) (*Project
 		&detail.Tags,
 		&detail.Visibility, &detail.AuditStatus, &detail.IsVerified, &detail.CoverImageURL,
 		&detail.DefaultNodeID, &detail.ViewCount, &detail.ForkCount,
-		&detail.CreatedAt, &detail.UpdatedAt,
+		&detail.CreatedAt, &detail.UpdatedAt, &forkedFromID,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -381,6 +389,20 @@ func GetProjectBySlug(ctx context.Context, pool *db.Pool, slug string) (*Project
 	}
 	if detail.Tags == nil {
 		detail.Tags = []string{}
+	}
+
+	if forkedFromID != "" {
+		var parent ForkedFromRef
+		err := raw.QueryRow(ctx,
+			`SELECT slug, title FROM projects
+			 WHERE id = $1::uuid AND (visibility = 'public' OR owner_id = NULLIF($2, '')::uuid)`,
+			forkedFromID, detail.OwnerID,
+		).Scan(&parent.Slug, &parent.Title)
+		if err == nil {
+			detail.ForkedFrom = &parent
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
 	}
 
 	nodes, err := getProjectNodes(ctx, raw, detail.ID)

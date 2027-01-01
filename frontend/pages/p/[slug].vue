@@ -67,6 +67,7 @@ interface PublicProject {
   artifacts?: PublicArtifact[]
   model_filings?: ModelFiling[]
   model_attributions?: ModelAttribution[]
+  forked_from?: { slug: string; title: string } | null
 }
 
 interface ApiEnvelope<T> {
@@ -1178,6 +1179,12 @@ useSeoMeta({
             <h1 class="mt-2 text-[24px] font-black leading-[1.3] tracking-tight text-[#222222]">
               {{ project.title }}
             </h1>
+            <p v-if="project.forked_from?.slug" class="mt-1.5 text-xs text-[#858585]">
+              复刻自：<NuxtLink
+                :to="'/p/' + project.forked_from.slug"
+                class="font-semibold text-[#606060] underline-offset-2 hover:text-[#FA5C5C] hover:underline"
+              >{{ project.forked_from.title }}</NuxtLink>
+            </p>
             <p class="mt-2 max-w-[640px] text-sm leading-relaxed text-[#606060]">
               {{ project.summary || '创作者暂未填写作品简介。' }}
             </p>
