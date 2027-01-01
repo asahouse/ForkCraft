@@ -74,6 +74,7 @@ func main() {
 	optimizeHandler := handler.NewOptimizeHandler(pool, cfg)
 	billingHandler := handler.NewBillingHandler(pool)
 	projectsHandler := handler.NewProjectsHandler(pool)
+	favoritesHandler := handler.NewFavoritesHandler(pool, []byte(cfg.JWTSecret))
 	requireAuth := auth.RequireAuth([]byte(cfg.JWTSecret))
 
 	mux := http.NewServeMux()
@@ -113,6 +114,9 @@ func main() {
 	mux.Handle("PATCH /api/v1/projects/{id}", requireAuth(http.HandlerFunc(projectsHandler.Update)))
 	mux.Handle("DELETE /api/v1/projects/{id}", requireAuth(http.HandlerFunc(projectsHandler.Delete)))
 	mux.Handle("POST /api/v1/projects/{id}/fork", requireAuth(http.HandlerFunc(projectsHandler.Fork)))
+	mux.Handle("POST /api/v1/projects/{id}/favorite", requireAuth(http.HandlerFunc(favoritesHandler.Toggle)))
+	mux.HandleFunc("GET /api/v1/projects/{id}/favorite", favoritesHandler.Status)
+	mux.Handle("GET /api/v1/favorites", requireAuth(http.HandlerFunc(favoritesHandler.List)))
 
 	mux.Handle("POST /api/v1/import/ucas", requireAuth(http.HandlerFunc(importHandler.Import)))
 	mux.Handle("PATCH /api/v1/projects/{id}/visibility", requireAuth(http.HandlerFunc(visibilityHandler.Update)))

@@ -17,12 +17,27 @@ interface MyProject {
   updated_at: string
 }
 
+interface FavoriteProject {
+  id: string
+  slug: string
+  title: string
+  category?: string
+  tags?: string[]
+  visibility?: string
+  summary?: string
+  model_name?: string
+  owner_name?: string
+  updated_at?: string
+  created_at?: string
+}
+
 const config = useRuntimeConfig()
 const { authUser, authLoaded, openAuthModal, fetchMe } = useAuthModal()
 const apiBase = computed(() => String(config.public.apiBase || '/api'))
 
-const filterVis = ref<'all' | 'public' | 'unlisted' | 'private'>('all')
+const filterVis = ref<'all' | 'public' | 'unlisted' | 'private' | 'favorites'>('all')
 const items = ref<MyProject[]>([])
+const favorites = ref<FavoriteProject[]>([])
 const stats = ref({ public_count: 0, total_views: 0, total_forks: 0 })
 const loading = ref(false)
 const feedback = ref<{ type: 'ok' | 'error'; text: string } | null>(null)
@@ -51,7 +66,73 @@ const visClass: Record<string, string> = {
   private: 'bg-[#F4F4F4] text-[#606060]'
 }
 
+async function loadFavorites() {
+  if (!authUser.value) {
+    favorites.value = []
+    return
+  }
+  loading.value = true
+  feedback.value = null
+  try {
+    const res = await fetch(`${apiBase.value}/v1/favorites`, { credentials: 'include' })
+    const payload = await res.json().catch(() => null)
+    if (res.status === 401 || payload?.code === 40101) {
+      openAuthModal()
+      return
+    }
+    if (!res.ok || payload?.code !== 0) {
+      feedback.value = { type: 'error', text: payload?.message || '读取收藏列表失败，请稍后重试。' }
+      return
+    }
+    const data = payload?.data
+    const list = Array.isArray(data)
+      ? data
+      : Array.isArray(data?.items)
+        ? data.items
+        : Array.isArray(data?.favorites)
+          ? data.favorites
+          : []
+    favorites.value = list
+  } catch {
+    feedback.value = { type: 'error', text: '网络异常，暂无法读取收藏列表。' }
+  } finally {
+    loading.value = false
+  }
+}
+
+async function removeFavorite(proj: FavoriteProject) {
+  if (busyId.value === proj.id) return
+  busyId.value = proj.id
+  feedback.value = null
+  try {
+    const res = await fetch(`${apiBase.value}/v1/projects/${encodeURIComponent(proj.id)}/favorite`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { Accept: 'application/json' }
+    })
+    const payload = await res.json().catch(() => null)
+    if (res.status === 401 || payload?.code === 40101) {
+      openAuthModal()
+      return
+    }
+    if (!res.ok || payload?.code !== 0) {
+      feedback.value = { type: 'error', text: payload?.message || '取消收藏失败，请稍后重试。' }
+      return
+    }
+    favorites.value = favorites.value.filter((item) => item.id !== proj.id)
+    feedback.value = { type: 'ok', text: `已取消收藏「${proj.title || proj.slug}」。` }
+  } catch {
+    feedback.value = { type: 'error', text: '网络异常，取消收藏失败。' }
+  } finally {
+    busyId.value = null
+  }
+}
+
 async function loadProjects() {
+  if (filterVis.value === 'favorites') {
+    await loadFavorites()
+    return
+  }
   if (!authUser.value) {
     items.value = []
     stats.value = { public_count: 0, total_views: 0, total_forks: 0 }
@@ -219,6 +300,7 @@ watch(authUser, (val) => {
   if (val) void loadProjects()
   else {
     items.value = []
+    favorites.value = []
     stats.value = { public_count: 0, total_views: 0, total_forks: 0 }
   }
 })
@@ -277,7 +359,8 @@ onMounted(async () => {
             { id: 'all', label: '全部' },
             { id: 'public', label: '公开' },
             { id: 'unlisted', label: '仅链接' },
-            { id: 'private', label: '私密草稿' }
+            { id: 'private', label: '私密草稿' },
+            { id: 'favorites', label: '我的收藏' }
           ]"
           :key="tab.id"
           type="button"
@@ -302,6 +385,60 @@ onMounted(async () => {
 
       <div v-if="loading" class="fc-card p-8 text-center text-xs text-[#858585]">
         正在加载作品列表…
+      </div>
+
+      <div v-else-if="filterVis === 'favorites'" class="space-y-2.5">
+        <div v-if="favorites.length === 0" class="fc-card p-8 text-center">
+          <p class="text-sm text-[#606060]">还没有收藏作品</p>
+          <NuxtLink to="/" class="fc-btn fc-btn-primary mt-3 px-4 py-1.5 text-xs">去发现页逛逛</NuxtLink>
+        </div>
+        <article
+          v-for="proj in favorites"
+          :key="proj.id"
+          class="fc-card flex min-w-0 flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div class="min-w-0 flex-1">
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
+              <NuxtLink
+                :to="`/p/${proj.slug}`"
+                class="min-w-0 max-w-full truncate text-sm font-bold text-[#222222] hover:text-[#FA5C5C]"
+              >
+                {{ proj.title || proj.slug }}
+              </NuxtLink>
+              <span v-if="proj.category" class="fc-badge shrink-0 bg-[#F4F4F4] text-[#606060]">
+                {{ categoryLabel[proj.category] || proj.category }}
+              </span>
+            </div>
+            <p v-if="proj.summary" class="mt-1 line-clamp-2 text-xs leading-relaxed text-[#606060]">
+              {{ proj.summary }}
+            </p>
+            <div v-if="proj.tags?.length" class="mt-1.5 flex flex-wrap items-center gap-1">
+              <span
+                v-for="tag in proj.tags"
+                :key="tag"
+                class="inline-flex items-center rounded-[3px] bg-[#F4F4F4] px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-[#606060]"
+              >
+                #{{ tag }}
+              </span>
+            </div>
+            <div class="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-[#858585]">
+              <ModelCostBadge :model-name="proj.model_name || '未标注模型'" :show-cost="false" />
+              <span v-if="proj.owner_name">作者：{{ proj.owner_name }}</span>
+              <span v-if="proj.updated_at" class="fc-num">更新于 {{ formatDate(proj.updated_at) }}</span>
+            </div>
+          </div>
+          <div class="flex min-w-0 flex-wrap items-center gap-1.5 sm:shrink-0 sm:justify-end">
+            <NuxtLink :to="`/p/${proj.slug}`" class="fc-btn fc-btn-sm shrink-0">查看</NuxtLink>
+            <button
+              type="button"
+              class="fc-btn fc-btn-sm shrink-0 !text-[#FA5C5C] hover:!border-[#FECACA] hover:!bg-[#FEF2F2]"
+              :disabled="busyId === proj.id"
+              @click="removeFavorite(proj)"
+            >
+              取消收藏
+            </button>
+          </div>
+        </article>
       </div>
 
       <div v-else-if="items.length === 0" class="fc-card p-8 text-center">

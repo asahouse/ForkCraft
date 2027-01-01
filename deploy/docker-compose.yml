@@ -110,6 +110,7 @@ services:
       - ../backend/migrations/0001_init.sql:/docker-entrypoint-initdb.d/0001_init.sql:ro
       - ../backend/migrations/0002_auth_password.sql:/docker-entrypoint-initdb.d/0002_auth_password.sql:ro
       - ./../backend/migrations/0003_project_tags.sql:/docker-entrypoint-initdb.d/0003_project_tags.sql:ro
+      - ./../backend/migrations/0004_favorites.sql:/docker-entrypoint-initdb.d/0004_favorites.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-forkcraft} -d ${POSTGRES_DB:-forkcraft}"]
       interval: 10s

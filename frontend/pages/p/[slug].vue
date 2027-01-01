@@ -889,6 +889,114 @@ async function patchVisibility(next: Visibility, selectEl: HTMLSelectElement | n
 
 const forking = ref(false)
 const forkError = ref('')
+const apiBase = computed(() => String(config.public.apiBase || '/api').replace(/\/+$/, ''))
+
+const favorited = ref(false)
+const favoriteCount = ref(0)
+const togglingFavorite = ref(false)
+
+async function loadFavoriteState(projectId: string) {
+  if (import.meta.server) return
+  if (!UUID_RE.test(projectId)) {
+    favorited.value = false
+    favoriteCount.value = 0
+    return
+  }
+  try {
+    const response = await fetch(`${apiBase.value}/v1/projects/${encodeURIComponent(projectId)}/favorite`, {
+      credentials: 'include',
+      headers: { Accept: 'application/json' }
+    })
+    const body = (await response.json().catch(() => null)) as
+      | ApiEnvelope<{ favorited?: boolean; is_favorited?: boolean; favorite_count?: number; favoriteCount?: number }>
+      | null
+    if (response.ok && body?.code === 0 && body.data) {
+      favorited.value = Boolean(body.data.favorited ?? body.data.is_favorited ?? false)
+      const count = body.data.favorite_count ?? body.data.favoriteCount
+      favoriteCount.value = Number(count) || 0
+    }
+  } catch {
+    // 未登录或网络异常时保持默认未收藏状态
+  }
+}
+
+watch(
+  () => project.value?.id,
+  (id) => {
+    if (id) void loadFavoriteState(id)
+  },
+  { immediate: true }
+)
+
+async function handleToggleFavorite() {
+  if (togglingFavorite.value) return
+  const p = project.value
+  if (!p || usingDemoFallback.value || !UUID_RE.test(p.id || '')) return
+  if (!authUser.value) {
+    openAuthModal()
+    return
+  }
+  togglingFavorite.value = true
+  try {
+    const response = await fetch(`${apiBase.value}/v1/projects/${encodeURIComponent(p.id)}/favorite`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { Accept: 'application/json' }
+    })
+    const body = (await response.json().catch(() => null)) as
+      | ApiEnvelope<{ favorited?: boolean; is_favorited?: boolean; favorite_count?: number; favoriteCount?: number }>
+      | null
+    if (response.status === 401 || body?.code === 40101) {
+      openAuthModal()
+      return
+    }
+    if (response.ok && body?.code === 0) {
+      const data = body.data || {}
+      const nextFavorited = typeof data.favorited === 'boolean'
+        ? data.favorited
+        : typeof data.is_favorited === 'boolean'
+          ? data.is_favorited
+          : !favorited.value
+      favorited.value = nextFavorited
+      const nextCount = data.favorite_count ?? data.favoriteCount
+      if (nextCount !== undefined) {
+        favoriteCount.value = Number(nextCount) || 0
+      } else {
+        favoriteCount.value = Math.max(0, favoriteCount.value + (nextFavorited ? 1 : -1))
+      }
+    }
+  } catch {
+    // 静默失败，保持当前状态
+  } finally {
+    togglingFavorite.value = false
+  }
+}
+
+const showEmbed = ref(false)
+const copiedEmbed = ref(false)
+let embedCopyTimer: ReturnType<typeof setTimeout> | null = null
+
+const embedCode = computed(() => {
+  if (activeArtifactMode.value !== 'sandbox') return ''
+  const src = activeSandboxSrc.value
+  if (!src) return ''
+  return `<iframe src="${src}" sandbox="allow-scripts" width="100%" height="520" frameborder="0" loading="lazy"></iframe>`
+})
+
+async function copyEmbedCode() {
+  if (!embedCode.value || typeof navigator === 'undefined' || !navigator.clipboard) return
+  try {
+    await navigator.clipboard.writeText(embedCode.value)
+    copiedEmbed.value = true
+    if (embedCopyTimer) clearTimeout(embedCopyTimer)
+    embedCopyTimer = setTimeout(() => {
+      copiedEmbed.value = false
+      embedCopyTimer = null
+    }, 1800)
+  } catch {
+    copiedEmbed.value = false
+  }
+}
 
 async function handleFork() {
   if (forking.value) return
@@ -1017,6 +1125,10 @@ onBeforeUnmount(() => {
     clearTimeout(promptCopyTimer)
     promptCopyTimer = null
   }
+  if (embedCopyTimer) {
+    clearTimeout(embedCopyTimer)
+    embedCopyTimer = null
+  }
 })
 
 const defaultOgImage = new URL('/covers/solar-system.svg', requestUrl.origin).toString()
@@ -1100,7 +1212,38 @@ useSeoMeta({
             >
               {{ isStageFullscreen ? '退出全屏' : '全屏预览' }}
             </button>
+            <button
+              v-if="activeSandboxSrc"
+              type="button"
+              class="fc-btn fc-btn-secondary fc-btn-sm"
+              :aria-expanded="showEmbed"
+              @click="showEmbed = !showEmbed"
+            >
+              嵌入代码
+            </button>
           </template>
+        </div>
+      </div>
+
+      <div v-if="showEmbed && embedCode" class="embed-panel">
+        <p class="text-[11.5px] font-bold text-[#606060]">
+          嵌入代码（仅允许脚本执行，作品在独立沙箱域名中隔离渲染）
+        </p>
+        <div class="mt-1.5 flex flex-wrap items-center gap-2">
+          <input
+            readonly
+            :value="embedCode"
+            class="fc-input min-w-0 flex-1 text-xs"
+            aria-label="嵌入代码"
+            @focus="($event.target as HTMLInputElement).select()"
+          />
+          <button
+            type="button"
+            class="fc-btn fc-btn-primary shrink-0 px-3 py-1.5 text-xs"
+            @click="copyEmbedCode"
+          >
+            {{ copiedEmbed ? '已复制' : '复制嵌入代码' }}
+          </button>
         </div>
       </div>
 
@@ -1196,6 +1339,17 @@ useSeoMeta({
                 @click="handleFork"
               >
                 {{ forking ? '正在复刻…' : 'Fork 并换模型对比' }}
+              </button>
+              <button
+                type="button"
+                class="fc-btn fc-btn-secondary px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                :class="{ 'favorite-btn-active': favorited }"
+                :disabled="togglingFavorite"
+                :aria-pressed="favorited"
+                @click="handleToggleFavorite"
+              >
+                <span>{{ favorited ? '已收藏' : '收藏' }}</span>
+                <span v-if="favoriteCount > 0" class="fc-num ml-1">{{ favoriteCount }}</span>
               </button>
               <span v-if="forkError" class="text-xs text-[#DC2626]">{{ forkError }}</span>
               <span class="inline-flex items-center gap-1.5 text-xs text-[#858585]">
@@ -1535,6 +1689,24 @@ useSeoMeta({
   padding: 10px 16px;
   border-bottom: 1px solid #e8e8e8;
   background: #fafafa;
+}
+
+.embed-panel {
+  padding: 10px 16px;
+  border-bottom: 1px solid #e8e8e8;
+  background: #f7f8fa;
+}
+
+.favorite-btn-active {
+  border-color: #fa5c5c;
+  background: #fff0f0;
+  color: #fa5c5c;
+}
+
+.favorite-btn-active:hover {
+  border-color: #fa5c5c;
+  background: #ffe6e6;
+  color: #e64545;
 }
 
 .detail-stage {
