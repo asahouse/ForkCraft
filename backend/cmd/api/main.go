@@ -112,6 +112,7 @@ func main() {
 	mux.Handle("GET /api/v1/projects", requireAuth(http.HandlerFunc(projectsHandler.List)))
 	mux.Handle("PATCH /api/v1/projects/{id}", requireAuth(http.HandlerFunc(projectsHandler.Update)))
 	mux.Handle("DELETE /api/v1/projects/{id}", requireAuth(http.HandlerFunc(projectsHandler.Delete)))
+	mux.Handle("POST /api/v1/projects/{id}/fork", requireAuth(http.HandlerFunc(projectsHandler.Fork)))
 
 	mux.Handle("POST /api/v1/import/ucas", requireAuth(http.HandlerFunc(importHandler.Import)))
 	mux.Handle("PATCH /api/v1/projects/{id}/visibility", requireAuth(http.HandlerFunc(visibilityHandler.Update)))

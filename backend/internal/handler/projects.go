@@ -28,6 +28,11 @@ type updateProjectRequest struct {
 	Tags     *[]string `json:"tags"`
 }
 
+type forkProjectResponse struct {
+	ProjectID string `json:"project_id"`
+	Slug      string `json:"slug"`
+}
+
 // List handles GET /api/v1/projects?visibility=all|public|unlisted|private.
 func (h *ProjectsHandler) List(w http.ResponseWriter, r *http.Request) {
 	reqID := httpx.RequestIDFromContext(r.Context())
@@ -89,6 +94,33 @@ func (h *ProjectsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, reqID, item)
+}
+
+// Fork handles POST /api/v1/projects/{id}/fork.
+func (h *ProjectsHandler) Fork(w http.ResponseWriter, r *http.Request) {
+	reqID := httpx.RequestIDFromContext(r.Context())
+	ownerID, ok := auth.UserIDFromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, httpx.CodeUnauthorized, reqID)
+		return
+	}
+
+	projectID := strings.TrimSpace(r.PathValue("id"))
+	if !isUUID(projectID) {
+		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, reqID)
+		return
+	}
+
+	newProjectID, slug, err := repo.ForkProject(r.Context(), h.pool, projectID, ownerID)
+	if err != nil {
+		if errors.Is(err, repo.ErrNotFound) {
+			httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, reqID)
+			return
+		}
+		writeStoreError(w, reqID, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, reqID, forkProjectResponse{ProjectID: newProjectID, Slug: slug})
 }
 
 // Delete handles DELETE /api/v1/projects/{id}.

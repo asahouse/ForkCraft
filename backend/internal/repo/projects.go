@@ -2,6 +2,9 @@ package repo
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -359,4 +362,325 @@ func GetUserCreditBalance(ctx context.Context, pool *db.Pool, userID string) (in
 		return 0, err
 	}
 	return bal, nil
+}
+
+const forkTitleSuffix = "（复刻）"
+
+type forkArtifact struct {
+	oldID         string
+	artifactType  string
+	title         string
+	sourceCode    string
+	ossURL        string
+	meta          string
+	safetyChecked bool
+	createdAt     time.Time
+}
+
+type forkNode struct {
+	oldID         string
+	oldParentID   string
+	branchLabel   string
+	role          string
+	content       string
+	reasoning     string
+	modelProvider string
+	modelName     string
+	modelFilingNo string
+	tokenIn       int
+	tokenOut      int
+	costCredits   int
+	estCostCNY    string
+	ttftMS        int
+	latencyMS     int
+	evalScores    string
+	artifactID    string
+	createdAt     time.Time
+}
+
+// ForkProject deep-copies a public project (or one owned by newOwnerID) into a
+// new private, pending-audit project inside a single transaction.
+func ForkProject(ctx context.Context, pool *db.Pool, sourceProjectID, newOwnerID string) (projectID, slug string, err error) {
+	raw := pool.Raw()
+	if raw == nil {
+		return "", "", db.ErrNotConfigured
+	}
+
+	tx, err := raw.Begin(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var (
+		srcTitle       string
+		srcSummary     string
+		srcCategory    string
+		srcTags        []string
+		srcDefaultNode string
+	)
+	err = tx.QueryRow(ctx,
+		`SELECT title, COALESCE(summary, ''), category, COALESCE(tags, '{}'),
+		        COALESCE(default_node_id::text, '')
+		 FROM projects
+		 WHERE id = $1::uuid AND (visibility = 'public' OR owner_id = $2::uuid)`,
+		sourceProjectID, newOwnerID,
+	).Scan(&srcTitle, &srcSummary, &srcCategory, &srcTags, &srcDefaultNode)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || isInvalidTextRepresentation(err) {
+			return "", "", ErrNotFound
+		}
+		return "", "", err
+	}
+	if srcTags == nil {
+		srcTags = []string{}
+	}
+
+	title := strings.TrimSpace(srcTitle)
+	if !strings.HasSuffix(title, forkTitleSuffix) {
+		title = truncateRunes(title, 200-utf8.RuneCountInString(forkTitleSuffix)) + forkTitleSuffix
+	}
+
+	newSlug, err := allocateForkSlug(ctx, tx, title)
+	if err != nil {
+		return "", "", err
+	}
+
+	var newProjectID string
+	err = tx.QueryRow(ctx,
+		`INSERT INTO projects (owner_id, forked_from_id, slug, title, summary, category, tags, visibility, audit_status)
+		 VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, 'private', 'pending')
+		 RETURNING id::text`,
+		newOwnerID, sourceProjectID, newSlug, title, srcSummary, srcCategory, srcTags,
+	).Scan(&newProjectID)
+	if err != nil {
+		return "", "", err
+	}
+
+	artRows, err := tx.Query(ctx,
+		`SELECT id::text, artifact_type, COALESCE(title, ''), COALESCE(source_code, ''),
+		        COALESCE(oss_url, ''), COALESCE(meta::text, ''), safety_checked, created_at
+		 FROM artifacts
+		 WHERE project_id = $1::uuid
+		 ORDER BY created_at ASC, id ASC`,
+		sourceProjectID,
+	)
+	if err != nil {
+		return "", "", err
+	}
+	artifacts := make([]forkArtifact, 0, 8)
+	for artRows.Next() {
+		var a forkArtifact
+		if err := artRows.Scan(
+			&a.oldID, &a.artifactType, &a.title, &a.sourceCode,
+			&a.ossURL, &a.meta, &a.safetyChecked, &a.createdAt,
+		); err != nil {
+			artRows.Close()
+			return "", "", err
+		}
+		artifacts = append(artifacts, a)
+	}
+	if err := artRows.Err(); err != nil {
+		artRows.Close()
+		return "", "", err
+	}
+	artRows.Close()
+
+	artifactIDs := make(map[string]string, len(artifacts))
+	for _, a := range artifacts {
+		var titleParam, ossParam, metaParam any
+		if t := truncateRunes(strings.TrimSpace(a.title), 200); t != "" {
+			titleParam = t
+		}
+		if strings.TrimSpace(a.ossURL) != "" {
+			ossParam = a.ossURL
+		}
+		if a.meta != "" && json.Valid([]byte(a.meta)) {
+			metaParam = a.meta
+		}
+		var newArtID string
+		err := tx.QueryRow(ctx,
+			`INSERT INTO artifacts (project_id, artifact_type, title, source_code, oss_url, meta, safety_checked, created_at)
+			 VALUES ($1::uuid, $2, $3, $4, $5, $6::jsonb, $7, $8)
+			 RETURNING id::text`,
+			newProjectID, a.artifactType, titleParam, a.sourceCode, ossParam, metaParam, a.safetyChecked, a.createdAt,
+		).Scan(&newArtID)
+		if err != nil {
+			return "", "", err
+		}
+		artifactIDs[a.oldID] = newArtID
+	}
+
+	nodeRows, err := tx.Query(ctx,
+		`SELECT id::text, COALESCE(parent_id::text, ''), COALESCE(branch_label, 'main'), role, content,
+		        COALESCE(reasoning, ''), COALESCE(model_provider, ''), COALESCE(model_name, ''),
+		        COALESCE(model_filing_no, ''), COALESCE(token_in, 0), COALESCE(token_out, 0),
+		        COALESCE(cost_credits, 0), COALESCE(est_cost_cny, 0)::text,
+		        COALESCE(ttft_ms, 0), COALESCE(latency_ms, 0), COALESCE(eval_scores::text, ''),
+		        COALESCE(artifact_id::text, ''), created_at
+		 FROM conversation_nodes
+		 WHERE project_id = $1::uuid
+		 ORDER BY created_at ASC, id ASC`,
+		sourceProjectID,
+	)
+	if err != nil {
+		return "", "", err
+	}
+	nodes := make([]forkNode, 0, 16)
+	for nodeRows.Next() {
+		var n forkNode
+		if err := nodeRows.Scan(
+			&n.oldID, &n.oldParentID, &n.branchLabel, &n.role, &n.content,
+			&n.reasoning, &n.modelProvider, &n.modelName, &n.modelFilingNo,
+			&n.tokenIn, &n.tokenOut, &n.costCredits, &n.estCostCNY,
+			&n.ttftMS, &n.latencyMS, &n.evalScores, &n.artifactID, &n.createdAt,
+		); err != nil {
+			nodeRows.Close()
+			return "", "", err
+		}
+		nodes = append(nodes, n)
+	}
+	if err := nodeRows.Err(); err != nil {
+		nodeRows.Close()
+		return "", "", err
+	}
+	nodeRows.Close()
+
+	byOldID := make(map[string]int, len(nodes))
+	for i, n := range nodes {
+		byOldID[n.oldID] = i
+	}
+	children := make([][]int, len(nodes))
+	roots := make([]int, 0)
+	for i, n := range nodes {
+		if n.oldParentID == "" || n.oldParentID == n.oldID {
+			roots = append(roots, i)
+			continue
+		}
+		pi, ok := byOldID[n.oldParentID]
+		if !ok {
+			// Orphan whose parent is missing: treat as a root.
+			roots = append(roots, i)
+			continue
+		}
+		children[pi] = append(children[pi], i)
+	}
+	order := make([]int, 0, len(nodes))
+	visited := make([]bool, len(nodes))
+	queue := append([]int{}, roots...)
+	for head := 0; head < len(queue); head++ {
+		i := queue[head]
+		if visited[i] {
+			continue
+		}
+		visited[i] = true
+		order = append(order, i)
+		queue = append(queue, children[i]...)
+	}
+	// Remaining nodes (cycles) fall back to orphan roots so the clone never fails.
+	for i := range nodes {
+		if !visited[i] {
+			visited[i] = true
+			order = append(order, i)
+		}
+	}
+
+	nodeIDs := make(map[string]string, len(nodes))
+	for _, idx := range order {
+		n := nodes[idx]
+		var parentParam any
+		if n.oldParentID != "" {
+			if mapped, ok := nodeIDs[n.oldParentID]; ok {
+				parentParam = mapped
+			}
+		}
+		var artifactParam any
+		if n.artifactID != "" {
+			if mapped, ok := artifactIDs[n.artifactID]; ok {
+				artifactParam = mapped
+			}
+		}
+		var evalParam any
+		if n.evalScores != "" && json.Valid([]byte(n.evalScores)) {
+			evalParam = n.evalScores
+		}
+		branch := truncateRunes(strings.TrimSpace(n.branchLabel), 64)
+		if branch == "" {
+			branch = "main"
+		}
+		var newNodeID string
+		err := tx.QueryRow(ctx,
+			`INSERT INTO conversation_nodes
+			 (project_id, parent_id, branch_label, role, content, reasoning,
+			  model_provider, model_name, model_filing_no,
+			  token_in, token_out, cost_credits, est_cost_cny, ttft_ms, latency_ms,
+			  eval_scores, artifact_id, created_at)
+			 VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9,
+			         $10, $11, $12, $13::numeric, $14, $15, $16::jsonb, $17::uuid, $18)
+			 RETURNING id::text`,
+			newProjectID, parentParam, branch, n.role, n.content,
+			nullableString(n.reasoning), nullableString(n.modelProvider),
+			nullableString(n.modelName), nullableString(n.modelFilingNo),
+			n.tokenIn, n.tokenOut, n.costCredits, n.estCostCNY,
+			nullableInt(int64(n.ttftMS)), nullableInt(int64(n.latencyMS)),
+			evalParam, artifactParam, n.createdAt,
+		).Scan(&newNodeID)
+		if err != nil {
+			return "", "", err
+		}
+		nodeIDs[n.oldID] = newNodeID
+	}
+
+	if srcDefaultNode != "" {
+		if newDefault, ok := nodeIDs[srcDefaultNode]; ok {
+			if _, err := tx.Exec(ctx,
+				`UPDATE projects SET default_node_id = $1::uuid, updated_at = NOW() WHERE id = $2::uuid`,
+				newDefault, newProjectID,
+			); err != nil {
+				return "", "", err
+			}
+		}
+	}
+
+	if _, err := tx.Exec(ctx,
+		`UPDATE projects SET fork_count = fork_count + 1 WHERE id = $1::uuid`,
+		sourceProjectID,
+	); err != nil {
+		return "", "", err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return "", "", err
+	}
+	return newProjectID, newSlug, nil
+}
+
+func allocateForkSlug(ctx context.Context, tx pgx.Tx, title string) (string, error) {
+	base := slugBase(title)
+	if base == "" {
+		base = defaultSlugBase
+	}
+	for attempt := 0; attempt < 5; attempt++ {
+		slug := base + "-fork-" + randomForkHex()
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE slug = $1)`, slug).Scan(&exists); err != nil {
+			return "", err
+		}
+		if !exists {
+			return slug, nil
+		}
+	}
+	return "", errors.New("failed to allocate unique slug")
+}
+
+func randomForkHex() string {
+	buf := make([]byte, 3)
+	if _, err := rand.Read(buf); err != nil {
+		seed := uint64(time.Now().UnixNano())
+		for i := range buf {
+			seed = seed*6364136223846793005 + 1442695040888963407
+			buf[i] = byte(seed >> 33)
+		}
+	}
+	return hex.EncodeToString(buf)
 }

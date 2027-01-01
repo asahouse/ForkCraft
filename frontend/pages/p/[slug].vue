@@ -89,7 +89,7 @@ const config = useRuntimeConfig()
 const requestUrl = useRequestURL()
 const requestEvent = useRequestEvent()
 const requestHeaders = useRequestHeaders(['cookie'])
-const { openAuthModal } = useAuthModal()
+const { authUser, openAuthModal } = useAuthModal()
 
 const slug = computed(() => String(route.params.slug || ''))
 
@@ -886,6 +886,51 @@ async function patchVisibility(next: Visibility, selectEl: HTMLSelectElement | n
   }
 }
 
+const forking = ref(false)
+const forkError = ref('')
+
+async function handleFork() {
+  if (forking.value) return
+  const p = project.value
+  if (usingDemoFallback.value || !p || !UUID_RE.test(p.id || '')) {
+    await navigateTo('/studio/demo')
+    return
+  }
+  if (!authUser.value) {
+    openAuthModal()
+    return
+  }
+  forking.value = true
+  forkError.value = ''
+  try {
+    const base = String(config.public.apiBase || '/api').replace(/\/+$/, '')
+    const response = await fetch(`${base}/v1/projects/${encodeURIComponent(p.id)}/fork`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { Accept: 'application/json' }
+    })
+    let body: ApiEnvelope<{ project_id?: string }> | null = null
+    try {
+      body = (await response.json()) as ApiEnvelope<{ project_id?: string }>
+    } catch {
+      body = null
+    }
+    if (response.status === 401 || body?.code === 40101) {
+      openAuthModal()
+      return
+    }
+    if (response.ok && body?.code === 0 && body.data?.project_id) {
+      await navigateTo(`/studio/${encodeURIComponent(body.data.project_id)}`)
+      return
+    }
+    forkError.value = body?.message || '复刻失败，请稍后重试。'
+  } catch {
+    forkError.value = '网络异常，复刻失败，请稍后重试。'
+  } finally {
+    forking.value = false
+  }
+}
+
 const reportOpen = ref(false)
 const reportReason = ref('侵权或抄袭')
 const reportDetail = ref('')
@@ -1137,12 +1182,15 @@ useSeoMeta({
               {{ project.summary || '创作者暂未填写作品简介。' }}
             </p>
             <div class="mt-4 flex flex-wrap items-center gap-3">
-              <NuxtLink
-                :to="`/studio/${project.id}`"
-                class="fc-btn fc-btn-primary px-4 py-2 text-sm"
+              <button
+                type="button"
+                class="fc-btn fc-btn-primary px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                :disabled="forking"
+                @click="handleFork"
               >
-                Fork 并换模型对比
-              </NuxtLink>
+                {{ forking ? '正在复刻…' : 'Fork 并换模型对比' }}
+              </button>
+              <span v-if="forkError" class="text-xs text-[#DC2626]">{{ forkError }}</span>
               <span class="inline-flex items-center gap-1.5 text-xs text-[#858585]">
                 <span>主实测模型</span>
                 <ModelCostBadge :model-name="primaryModelName" :cost="totalCostCNY" size="md" />

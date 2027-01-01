@@ -58,7 +58,10 @@ const currentPage = ref(1)
 const activeCategory = ref<'all' | 'html_app' | 'doc_report' | 'image_gallery'>('all')
 const activeModel = ref('all')
 const activeTag = ref('')
+const searchQuery = ref('')
+const appliedQuery = ref('')
 const sortBy = ref<SortKey>('hot')
+let searchTimer: ReturnType<typeof setTimeout> | null = null
 
 const categories: { key: 'all' | 'html_app' | 'doc_report' | 'image_gallery'; label: string }[] = [
   { key: 'all', label: '全部作品' },
@@ -168,6 +171,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('resize', updateViewportStage)
   window.removeEventListener('keydown', onDrawerKeydown)
+  if (searchTimer) clearTimeout(searchTimer)
 })
 
 const fallbackProjects: ExploreProject[] = [
@@ -414,6 +418,7 @@ const exploreUrl = computed(() => {
   if (activeCategory.value !== 'all') params.set('category', activeCategory.value)
   if (activeModelQuery.value) params.set('model', activeModelQuery.value)
   if (activeTag.value) params.set('tag', activeTag.value)
+  if (appliedQuery.value) params.set('q', appliedQuery.value)
   return `${prefix}?${params.toString()}`
 })
 
@@ -495,6 +500,7 @@ const fallbackFilteredProjects = computed<ExploreProject[]>(() => {
     if (activeCategory.value !== 'all' && item.category !== activeCategory.value) return false
     if (activeModel.value !== 'all' && !itemMatchesModel(item, activeModel.value)) return false
     if (activeTag.value && !itemMatchesTag(item, activeTag.value)) return false
+    if (appliedQuery.value && !itemMatchesTag(item, appliedQuery.value)) return false
     return true
   })
 
@@ -564,6 +570,10 @@ watch([activeCategory, activeModel, sortBy, activeTag], () => {
   currentPage.value = 1
 })
 
+watch(appliedQuery, () => {
+  currentPage.value = 1
+})
+
 watch(totalPages, (pages) => {
   if (currentPage.value > pages) currentPage.value = pages
 })
@@ -578,8 +588,28 @@ function goToPage(page: number) {
 }
 
 const hasActiveFilter = computed(
-  () => activeCategory.value !== 'all' || activeModel.value !== 'all' || activeTag.value !== ''
+  () =>
+    activeCategory.value !== 'all' ||
+    activeModel.value !== 'all' ||
+    activeTag.value !== '' ||
+    searchQuery.value.trim() !== '' ||
+    appliedQuery.value !== ''
 )
+
+function onSearchInput() {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    searchTimer = null
+    appliedQuery.value = searchQuery.value.trim()
+  }, 300)
+}
+
+function clearSearch() {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = null
+  searchQuery.value = ''
+  appliedQuery.value = ''
+}
 
 const activeModelLabel = computed(() => {
   if (activeModel.value === 'all') return ''
@@ -676,6 +706,7 @@ function resetFilters() {
   activeCategory.value = 'all'
   activeModel.value = 'all'
   activeTag.value = ''
+  clearSearch()
 }
 
 const ogImage = new URL('/covers/solar-system.svg', requestUrl.origin).toString()
@@ -901,6 +932,7 @@ useSeoMeta({
               共 {{ totalItems }} 个作品
               <template v-if="activeModelLabel"> · 模型：{{ activeModelLabel }}</template>
               <template v-if="activeTag"> · 标签：{{ activeTag }}</template>
+              <template v-if="appliedQuery"> · 搜索：{{ appliedQuery }}</template>
             </p>
           </div>
           <div class="flex items-center gap-2">
@@ -931,6 +963,27 @@ useSeoMeta({
           >
             {{ option.label }}
           </button>
+          <div class="fc-search">
+            <input
+              v-model="searchQuery"
+              type="search"
+              class="fc-search-input"
+              placeholder="搜索作品关键词..."
+              aria-label="搜索作品关键词"
+              enterkeyhint="search"
+              @input="onSearchInput"
+            />
+            <button
+              v-if="searchQuery"
+              type="button"
+              class="fc-search-clear"
+              title="清空搜索"
+              aria-label="清空搜索"
+              @click="clearSearch"
+            >
+              ×
+            </button>
+          </div>
           <button
             type="button"
             class="fc-mobile-filter-btn"
@@ -1565,6 +1618,67 @@ useSeoMeta({
   color: #ffffff;
 }
 
+.fc-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  min-width: 0;
+  width: 100%;
+  max-width: 220px;
+}
+
+.fc-search-input {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 26px 0 10px;
+  border: 1px solid #dadada;
+  border-radius: 3px;
+  background: #ffffff;
+  font-size: 13px;
+  color: #222222;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.fc-search-input::placeholder {
+  color: #9a9a9a;
+}
+
+.fc-search-input:focus {
+  border-color: #222222;
+}
+
+.fc-search-input::-webkit-search-cancel-button,
+.fc-search-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.fc-search-clear {
+  position: absolute;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: #858585;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.fc-search-clear:hover {
+  background: #eaeaea;
+  color: #222222;
+}
+
 .fc-mobile-filter-btn {
   display: none;
   width: 32px;
@@ -1901,6 +2015,10 @@ useSeoMeta({
 }
 
 @media (max-width: 540px) {
+  .fc-search {
+    max-width: 100%;
+  }
+
   .fc-work-grid {
     grid-template-columns: 1fr;
   }
