@@ -81,6 +81,7 @@ type ForkedFromRef struct {
 type ProjectDetail struct {
 	ID                string            `json:"id"`
 	OwnerID           string            `json:"owner_id"`
+	OwnerNickname     string            `json:"owner_nickname,omitempty"`
 	Slug              string            `json:"slug"`
 	Title             string            `json:"title"`
 	Summary           string            `json:"summary"`
@@ -458,16 +459,17 @@ func GetProjectBySlug(ctx context.Context, pool *db.Pool, slug string) (*Project
 	var detail ProjectDetail
 	var forkedFromID string
 	err := raw.QueryRow(ctx,
-		`SELECT id::text, owner_id::text, slug, title, COALESCE(summary, ''), category,
-		        COALESCE(tags, '{}'),
-		        visibility, audit_status, is_verified, COALESCE(cover_image_url, ''),
-		        COALESCE(default_node_id::text, ''), view_count, fork_count,
-		        created_at, updated_at, COALESCE(forked_from_id::text, '')
-		 FROM projects
-		 WHERE slug = $1 OR id::text = $1`,
+		`SELECT p.id::text, p.owner_id::text, COALESCE(u.nickname, ''), p.slug, p.title, COALESCE(p.summary, ''), p.category,
+		        COALESCE(p.tags, '{}'),
+		        p.visibility, p.audit_status, p.is_verified, COALESCE(p.cover_image_url, ''),
+		        COALESCE(p.default_node_id::text, ''), p.view_count, p.fork_count,
+		        p.created_at, p.updated_at, COALESCE(p.forked_from_id::text, '')
+		 FROM projects p
+		 LEFT JOIN users u ON u.id = p.owner_id
+		 WHERE p.slug = $1 OR p.id::text = $1`,
 		slug,
 	).Scan(
-		&detail.ID, &detail.OwnerID, &detail.Slug, &detail.Title, &detail.Summary, &detail.Category,
+		&detail.ID, &detail.OwnerID, &detail.OwnerNickname, &detail.Slug, &detail.Title, &detail.Summary, &detail.Category,
 		&detail.Tags,
 		&detail.Visibility, &detail.AuditStatus, &detail.IsVerified, &detail.CoverImageURL,
 		&detail.DefaultNodeID, &detail.ViewCount, &detail.ForkCount,

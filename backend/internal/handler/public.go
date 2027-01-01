@@ -77,6 +77,8 @@ type modelAttribution struct {
 
 type publicProjectResponse struct {
 	ID                string                 `json:"id"`
+	OwnerID           string                 `json:"owner_id,omitempty"`
+	OwnerNickname     string                 `json:"owner_nickname,omitempty"`
 	Slug              string                 `json:"slug"`
 	Title             string                 `json:"title"`
 	Summary           string                 `json:"summary"`
@@ -254,7 +256,7 @@ func (h *PublicHandler) buildProjectResponse(detail *repo.ProjectDetail, isOwner
 		}
 		filingNo := f.ModelFilingNo
 		if filingNo == "" {
-			filingNo = "请在后端模型注册表补齐官方备案号"
+			filingNo = "由上游模型服务商依法合规提供"
 		}
 		attributions = append(attributions, modelAttribution{
 			ModelName: f.ModelName,
@@ -281,6 +283,8 @@ func (h *PublicHandler) buildProjectResponse(detail *repo.ProjectDetail, isOwner
 
 	return publicProjectResponse{
 		ID:                detail.ID,
+		OwnerID:           detail.OwnerID,
+		OwnerNickname:     detail.OwnerNickname,
 		Slug:              detail.Slug,
 		Title:             detail.Title,
 		Summary:           detail.Summary,

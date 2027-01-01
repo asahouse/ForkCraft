@@ -6,6 +6,10 @@ export default defineNuxtConfig({
 
   modules: ['@nuxtjs/tailwindcss'],
 
+  experimental: {
+    payloadExtraction: false
+  },
+
   css: ['~/assets/css/main.css'],
 
   app: {
@@ -46,11 +50,13 @@ export default defineNuxtConfig({
     '/': { ssr: true, swr: 60 },
     '/explore/**': { ssr: true, swr: 60 },
     '/p/**': { ssr: true, swr: 30 },
+    '/u/**': { ssr: true, swr: 30 },
 
     // 2. 强交互登录态工作台：关闭 SSR（退化为纯 Vue 3 SPA）
     '/studio/**': { ssr: false },
     '/import/**': { ssr: false },
-    '/settings/**': { ssr: false }
+    '/settings/**': { ssr: false },
+    '/my/**': { ssr: false }
   },
 
   typescript: {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthModal } from '~/composables/useAuth'
 import { useByok } from '~/composables/useByok'
 import type { ByokPresetId } from '~/composables/useByok'
@@ -138,6 +138,18 @@ const formattedBalance = computed(() => {
   return `${balanceCredits.value} 积分（¥${(balanceCredits.value / 100).toFixed(2)}）`
 })
 
+watch(authUser, (user, prevUser) => {
+  if (!user) {
+    balanceCredits.value = null
+    ledgerItems.value = []
+    redeemMsg.value = null
+    return
+  }
+  if (!prevUser) {
+    void fetchLedger()
+  }
+})
+
 onMounted(() => {
   const existing = byok.load()
   if (existing) {
@@ -169,7 +181,7 @@ onMounted(() => {
 
         <div class="mt-4">
           <p class="mb-2 text-xs font-semibold text-[#606060]">快捷预设</p>
-          <div class="grid min-w-0 grid-cols-2 gap-2">
+          <div class="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
             <button
               v-for="preset in byok.presets"
               :key="preset.id"
@@ -179,7 +191,7 @@ onMounted(() => {
               @click="applyPreset(preset.id)"
             >
               <ModelCostBadge :model-name="preset.default_model" />
-              <span class="min-w-0 truncate">{{ preset.short_name }}</span>
+              <span class="min-w-0 whitespace-normal text-left leading-snug">{{ preset.short_name }}</span>
             </button>
           </div>
         </div>

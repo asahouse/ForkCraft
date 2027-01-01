@@ -61,6 +61,7 @@ func sampleDetail(visibility string) *repo.ProjectDetail {
 	return &repo.ProjectDetail{
 		ID:            "88888888-8888-4888-8888-888888888888",
 		OwnerID:       publicTestOwnerID,
+		OwnerNickname: "Demo Creator",
 		Slug:          "demo-work",
 		Title:         "Demo Work",
 		Summary:       "demo summary",
@@ -454,5 +455,29 @@ func TestPublicProjectExposesTags(t *testing.T) {
 	tags, ok := data["tags"].([]any)
 	if !ok || len(tags) != 2 || tags[0] != "AI" || tags[1] != "看板" {
 		t.Errorf("tags = %v", data["tags"])
+	}
+}
+
+func TestPublicProjectExposesOwnerFieldsWithoutEmail(t *testing.T) {
+	store := &fakePublicStore{detailResult: sampleDetail(repo.VisibilityPublic)}
+	h := NewPublicHandlerWithStore(store, publicTestConfig())
+	rec := httptest.NewRecorder()
+	h.ProjectDetail(rec, newDetailRequest("demo-work"))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	data := decodePublicDetail(t, rec)
+	if data["owner_id"] != publicTestOwnerID {
+		t.Errorf("owner_id = %v, want %s", data["owner_id"], publicTestOwnerID)
+	}
+	if data["owner_nickname"] != "Demo Creator" {
+		t.Errorf("owner_nickname = %v, want Demo Creator", data["owner_nickname"])
+	}
+	if _, exists := data["email"]; exists {
+		t.Errorf("response must not expose email field: %v", data)
+	}
+	if strings.Contains(rec.Body.String(), `"email"`) {
+		t.Errorf("response body must not contain email key: %s", rec.Body.String())
 	}
 }

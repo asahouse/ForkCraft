@@ -60,6 +60,8 @@ interface PublicProject {
   view_count?: number
   fork_count?: number
   is_owner?: boolean
+  owner_id?: string
+  owner_nickname?: string
   created_at?: string
   updated_at?: string
   nodes?: PublicProjectNode[]
@@ -908,11 +910,11 @@ async function loadFavoriteState(projectId: string) {
       headers: { Accept: 'application/json' }
     })
     const body = (await response.json().catch(() => null)) as
-      | ApiEnvelope<{ favorited?: boolean; is_favorited?: boolean; favorite_count?: number; favoriteCount?: number }>
+      | ApiEnvelope<{ favorited?: boolean; is_favorited?: boolean; count?: number; favorite_count?: number; favoriteCount?: number }>
       | null
     if (response.ok && body?.code === 0 && body.data) {
       favorited.value = Boolean(body.data.favorited ?? body.data.is_favorited ?? false)
-      const count = body.data.favorite_count ?? body.data.favoriteCount
+      const count = body.data.count ?? body.data.favorite_count ?? body.data.favoriteCount
       favoriteCount.value = Number(count) || 0
     }
   } catch {
@@ -944,7 +946,7 @@ async function handleToggleFavorite() {
       headers: { Accept: 'application/json' }
     })
     const body = (await response.json().catch(() => null)) as
-      | ApiEnvelope<{ favorited?: boolean; is_favorited?: boolean; favorite_count?: number; favoriteCount?: number }>
+      | ApiEnvelope<{ favorited?: boolean; is_favorited?: boolean; count?: number; favorite_count?: number; favoriteCount?: number }>
       | null
     if (response.status === 401 || body?.code === 40101) {
       openAuthModal()
@@ -958,7 +960,7 @@ async function handleToggleFavorite() {
           ? data.is_favorited
           : !favorited.value
       favorited.value = nextFavorited
-      const nextCount = data.favorite_count ?? data.favoriteCount
+      const nextCount = data.count ?? data.favorite_count ?? data.favoriteCount
       if (nextCount !== undefined) {
         favoriteCount.value = Number(nextCount) || 0
       } else {
@@ -1318,6 +1320,10 @@ useSeoMeta({
               <span class="fc-num text-[#606060]">{{ project.slug }}</span>
               <span>·</span>
               <span>{{ formatDateTime(project.created_at) }} 发布</span>
+              <template v-if="project.owner_id">
+                <span>·</span>
+                <NuxtLink :to="'/u/' + project.owner_id" class="font-semibold text-[#606060] hover:text-[#FA5C5C] hover:underline">{{ project.owner_nickname || '创作者' }}</NuxtLink>
+              </template>
             </div>
             <h1 class="mt-2 text-[24px] font-black leading-[1.3] tracking-tight text-[#222222]">
               {{ project.title }}
@@ -1481,6 +1487,17 @@ useSeoMeta({
           <section class="fc-card p-4">
             <h2 class="text-sm font-extrabold text-[#222222]">作品信息</h2>
             <dl class="meta-table mt-3">
+              <div class="meta-row">
+                <dt>创作者</dt>
+                <dd>
+                  <NuxtLink
+                    v-if="project.owner_id"
+                    :to="'/u/' + project.owner_id"
+                    class="font-semibold text-[#606060] hover:text-[#FA5C5C] hover:underline"
+                  >{{ project.owner_nickname || '创作者' }}</NuxtLink>
+                  <template v-else>{{ project.owner_nickname || '—' }}</template>
+                </dd>
+              </div>
               <div class="meta-row">
                 <dt>作品编号</dt>
                 <dd class="fc-num break-all">{{ project.slug }}</dd>

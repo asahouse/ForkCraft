@@ -63,11 +63,11 @@ onBeforeUnmount(() => {
   <div class="flex min-h-screen flex-col bg-[#F4F4F4] text-[#222222]">
     <!-- 顶部导航栏：50px 纯白简洁导航 -->
     <header class="sticky top-0 z-40 h-[50px] border-b border-[#E8E8E8] bg-white">
-      <div class="mx-auto flex h-full max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+      <div class="mx-auto flex h-full max-w-7xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6 lg:px-8">
         <div class="flex min-w-0 items-center gap-6">
           <NuxtLink to="/" class="flex shrink-0 items-center gap-2" aria-label="ForkCraft 复刻工坊 首页">
             <img src="/favicon.svg" alt="" class="h-6 w-6" width="24" height="24" />
-            <span class="text-sm font-bold tracking-tight text-[#222222]">ForkCraft 复刻工坊</span>
+            <span class="text-sm font-bold tracking-tight text-[#222222]">ForkCraft<span class="hidden sm:inline"> 复刻工坊</span></span>
           </NuxtLink>
 
           <nav class="hidden items-center gap-1 text-[13px] md:flex" aria-label="主导航">
@@ -121,8 +121,8 @@ onBeforeUnmount(() => {
               aria-haspopup="menu"
               @click="toggleMenu"
             >
-              <span class="max-w-[110px] truncate font-medium text-[#222222]">{{ authUser.nickname }}</span>
-              <span class="fc-badge fc-num bg-[#FDECEC] text-[#FA5C5C]">{{ authUser.credit_balance }} 积分</span>
+              <span class="max-w-[72px] truncate font-medium text-[#222222] sm:max-w-[110px]">{{ authUser.nickname }}</span>
+              <span class="fc-badge fc-num hidden bg-[#FDECEC] text-[#FA5C5C] sm:inline-flex">{{ authUser.credit_balance }} 积分</span>
               <svg class="h-3 w-3 text-[#858585]" viewBox="0 0 12 12" fill="none" aria-hidden="true">
                 <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
