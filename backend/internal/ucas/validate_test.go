@@ -191,6 +191,29 @@ func TestValidateInvalidDocuments(t *testing.T) {
 	}
 }
 
+func TestValidSourcePlatformsExpandedToFifteen(t *testing.T) {
+	want := []string{
+		PlatformQoder, PlatformTrae, PlatformMiniMax, PlatformCursor,
+		PlatformClaude, PlatformChatGPT,
+		PlatformDeepSeek, PlatformDoubao, PlatformKimi, PlatformQwen,
+		PlatformZhipu, PlatformYuanbao, PlatformWenxin, PlatformStepfun,
+		PlatformManual,
+	}
+	if len(ValidSourcePlatforms) != len(want) {
+		t.Fatalf("ValidSourcePlatforms count = %d, want %d", len(ValidSourcePlatforms), len(want))
+	}
+	for _, p := range want {
+		if _, ok := ValidSourcePlatforms[p]; !ok {
+			t.Errorf("platform %q missing from ValidSourcePlatforms", p)
+		}
+		doc := validDoc()
+		doc.SourcePlatform = p
+		if errs := Validate(doc); len(errs) != 0 {
+			t.Errorf("platform %q rejected: %+v", p, errs)
+		}
+	}
+}
+
 func TestValidateCollectsMultipleErrors(t *testing.T) {
 	doc := validDoc()
 	doc.SchemaVersion = "0.9"

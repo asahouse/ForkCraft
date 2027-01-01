@@ -4,12 +4,20 @@ export const MAX_ARTIFACT_BYTES = 524288
 export const MAX_TITLE_RUNES = 200
 
 export const VALID_SOURCE_PLATFORMS = [
+  'qoder',
+  'trae',
+  'minimax',
+  'claude',
+  'chatgpt',
+  'cursor',
   'deepseek',
   'doubao',
   'kimi',
   'qwen',
-  'chatgpt',
-  'claude',
+  'zhipu',
+  'yuanbao',
+  'wenxin',
+  'stepfun',
   'manual'
 ] as const
 export type UCASSourcePlatform = (typeof VALID_SOURCE_PLATFORMS)[number]
@@ -245,7 +253,7 @@ function normalizeUCASDocument(
     sourcePlatform = 'manual'
   } else {
     throw new Error(
-      'source_platform 非法：仅支持 deepseek / doubao / kimi / qwen / chatgpt / claude / manual。'
+      `source_platform 非法：仅支持 ${VALID_SOURCE_PLATFORMS.join(' / ')}。`
     )
   }
 
@@ -663,6 +671,8 @@ export interface AnalyzeImportInput {
   content: string
   fileName?: string
   mimeType?: string
+  sourceUrl?: string
+  platformHint?: UCASSourcePlatform | null
 }
 
 const FORMAT_LABELS: Record<ImportDetectedFormat, string> = {
@@ -682,10 +692,18 @@ interface PlatformKeywordRule {
 }
 
 const PLATFORM_KEYWORD_RULES: PlatformKeywordRule[] = [
+  { platform: 'qoder', pattern: /\bqoder\b|qoderwork/i },
+  { platform: 'trae', pattern: /\btrae\b|trae\.cn|trae\.ai/i },
+  { platform: 'minimax', pattern: /minimax|hailuo|海螺/i },
+  { platform: 'cursor', pattern: /\bcursor\b/i },
   { platform: 'deepseek', pattern: /deepseek|深度求索/i },
   { platform: 'doubao', pattern: /doubao|豆包/i },
   { platform: 'kimi', pattern: /kimi|moonshot|月之暗面/i },
   { platform: 'qwen', pattern: /qwen|tongyi|通义千问|通义/i },
+  { platform: 'zhipu', pattern: /zhipu|chatglm|智谱|清言|\bglm\b/i },
+  { platform: 'yuanbao', pattern: /yuanbao|hunyuan|元宝|混元/i },
+  { platform: 'wenxin', pattern: /wenxin|ernie|文心|千帆/i },
+  { platform: 'stepfun', pattern: /stepfun|yuewen|阶跃|跃问/i },
   { platform: 'claude', pattern: /claude|anthropic/i },
   { platform: 'chatgpt', pattern: /chatgpt|openai|\bgpt\b|\bgpt[-_ ]?\d/i }
 ]
@@ -1289,7 +1307,7 @@ function analyzeGenericJson(parsed: unknown): ImportAnalysisResult {
   }
 }
 
-export function analyzeImportFile(input: AnalyzeImportInput): ImportAnalysisResult {
+function analyzeImportContent(input: AnalyzeImportInput): ImportAnalysisResult {
   const trimmed = (input.content ?? '').trim()
   if (!trimmed) {
     throw new Error('输入内容为空：请上传或粘贴有效的对话文件或网页内容。')
@@ -1433,4 +1451,31 @@ export function analyzeImportFile(input: AnalyzeImportInput): ImportAnalysisResu
     detectedArtifacts,
     turnCount: 1
   }
+}
+
+function applyImportInputContext(
+  result: ImportAnalysisResult,
+  input: AnalyzeImportInput
+): ImportAnalysisResult {
+  const sourceUrl = (input.sourceUrl ?? '').trim()
+  if (sourceUrl) result.doc.source_url = sourceUrl
+
+  const hint = input.platformHint
+  if (isSourcePlatform(hint) && hint !== 'manual') {
+    const contentExplicitlyOther =
+      result.platformConfidence === 'explicit' &&
+      result.detectedPlatform !== null &&
+      result.detectedPlatform !== hint
+    if (!contentExplicitlyOther) {
+      result.detectedPlatform = hint
+      result.platformConfidence = 'explicit'
+      result.platformReason = '已从分享链接域名自动识别来源平台'
+      result.doc.source_platform = hint
+    }
+  }
+  return result
+}
+
+export function analyzeImportFile(input: AnalyzeImportInput): ImportAnalysisResult {
+  return applyImportInputContext(analyzeImportContent(input), input)
 }

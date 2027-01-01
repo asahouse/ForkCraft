@@ -66,6 +66,7 @@ func main() {
 
 	authHandler := auth.NewHandler(pool, cfg)
 	importHandler := handler.NewImportHandler(pool)
+	importLinkHandler := handler.NewImportLinkHandler()
 	moderator := redactor.NewModeratorFromEnv(cfg.ModerationMock)
 	visibilityHandler := handler.NewVisibilityHandlerWithModerator(pool, cfg, moderator)
 	publicHandler := handler.NewPublicHandler(pool, cfg)
@@ -119,6 +120,7 @@ func main() {
 	mux.Handle("GET /api/v1/favorites", requireAuth(http.HandlerFunc(favoritesHandler.List)))
 
 	mux.Handle("POST /api/v1/import/ucas", requireAuth(http.HandlerFunc(importHandler.Import)))
+	mux.HandleFunc("POST /api/v1/import/fetch-link", importLinkHandler.FetchLink)
 	mux.Handle("PATCH /api/v1/projects/{id}/visibility", requireAuth(http.HandlerFunc(visibilityHandler.Update)))
 	mux.Handle("POST /api/v1/projects/{id}/replay/stream", requireAuth(http.HandlerFunc(replayHandler.Replay)))
 	mux.Handle("POST /api/v1/projects/{id}/optimize/compress", requireAuth(http.HandlerFunc(optimizeHandler.Compress)))

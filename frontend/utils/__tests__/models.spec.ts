@@ -10,9 +10,9 @@ import {
 } from '../models'
 
 describe('models — official icon mapping', () => {
-  it('exposes all 14 official SVG icons', () => {
-    expect(MODEL_ICON_KEYS).toHaveLength(14)
-    expect(MODEL_BRANDS).toHaveLength(14)
+  it('exposes all 17 official SVG icons', () => {
+    expect(MODEL_ICON_KEYS).toHaveLength(17)
+    expect(MODEL_BRANDS).toHaveLength(17)
     for (const brand of MODEL_BRANDS) {
       expect(brand.iconUrl).toBe(`/icons/models/${brand.key}.svg`)
     }
@@ -33,6 +33,9 @@ describe('models — official icon mapping', () => {
     expect(findModelBrand('Spark Max')?.key).toBe('spark')
     expect(findModelBrand('通义千问')?.key).toBe('qwen')
     expect(findModelBrand('星火大模型')?.key).toBe('spark')
+    expect(findModelBrand('Qoder-CN')?.key).toBe('qoder')
+    expect(findModelBrand('Trae-CN')?.key).toBe('trae')
+    expect(findModelBrand('cursor-small')?.key).toBe('cursor')
   })
 
   it('resolves OpenAI, Claude and custom/BYOK models to their own distinct icons', () => {

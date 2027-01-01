@@ -22,6 +22,15 @@ const (
 	PlatformClaude   = "claude"
 	PlatformManual   = "manual"
 
+	PlatformQoder   = "qoder"
+	PlatformTrae    = "trae"
+	PlatformMiniMax = "minimax"
+	PlatformCursor  = "cursor"
+	PlatformZhipu   = "zhipu"
+	PlatformYuanbao = "yuanbao"
+	PlatformWenxin  = "wenxin"
+	PlatformStepfun = "stepfun"
+
 	CategoryHTMLApp      = "html_app"
 	CategoryDocReport    = "doc_report"
 	CategoryImageGallery = "image_gallery"
@@ -46,6 +55,14 @@ var (
 		PlatformChatGPT:  {},
 		PlatformClaude:   {},
 		PlatformManual:   {},
+		PlatformQoder:    {},
+		PlatformTrae:     {},
+		PlatformMiniMax:  {},
+		PlatformCursor:   {},
+		PlatformZhipu:    {},
+		PlatformYuanbao:  {},
+		PlatformWenxin:   {},
+		PlatformStepfun:  {},
 	}
 	ValidCategories = map[string]struct{}{
 		CategoryHTMLApp:      {},

@@ -1,0 +1,225 @@
+import type { UCASSourcePlatform } from './ucas'
+
+export type PlatformGroup = 'coding_agent' | 'chat_agent'
+
+export interface ImportPlatformMeta {
+  id: UCASSourcePlatform
+  label: string
+  group: PlatformGroup
+  iconUrl: string
+  shareDomains: string[]
+  shareExample: string
+  exportGuide: string
+}
+
+export const IMPORT_PLATFORMS: ImportPlatformMeta[] = [
+  {
+    id: 'qoder',
+    label: 'Qoder CN',
+    group: 'coding_agent',
+    iconUrl: '/icons/models/qoder.svg',
+    shareDomains: ['qoder.com', 'qoder.cn'],
+    shareExample: 'https://qoder.cn/share/abc123',
+    exportGuide: '在 QoderWork 任务菜单选择「导出对话记录 (.md/.json)」，或在 Qoder CLI 输入 /export 导出后上传'
+  },
+  {
+    id: 'trae',
+    label: 'Trae CN',
+    group: 'coding_agent',
+    iconUrl: '/icons/models/trae.svg',
+    shareDomains: ['trae.cn', 'trae.ai'],
+    shareExample: 'https://www.trae.cn/share/abc123',
+    exportGuide: '在 Trae 设置 → 账号 →「导出用户数据」，或用开源导出脚本导出 .md 后上传'
+  },
+  {
+    id: 'minimax',
+    label: 'MiniMax / Code',
+    group: 'coding_agent',
+    iconUrl: '/icons/models/minimax.svg',
+    shareDomains: ['minimaxi.com', 'minimax.chat', 'hailuoai.com'],
+    shareExample: 'https://www.minimaxi.com/chat/share/abc123',
+    exportGuide: '支持粘贴 minimaxi.com 分享链接分析，或导出对话 Markdown / 单文件网页上传'
+  },
+  {
+    id: 'claude',
+    label: 'Claude / Code',
+    group: 'coding_agent',
+    iconUrl: '/icons/models/claude.svg',
+    shareDomains: ['claude.ai'],
+    shareExample: 'https://claude.ai/share/abc123',
+    exportGuide: '支持 claude.ai/share 链接、官方导出 JSON（chat_messages）或 Claude Code /export'
+  },
+  {
+    id: 'chatgpt',
+    label: 'ChatGPT / Codex',
+    group: 'coding_agent',
+    iconUrl: '/icons/models/openai.svg',
+    shareDomains: ['chatgpt.com', 'chat.openai.com'],
+    shareExample: 'https://chatgpt.com/share/abc123',
+    exportGuide: '支持 chatgpt.com/share 链接或设置中导出的 conversations.json'
+  },
+  {
+    id: 'cursor',
+    label: 'Cursor / IDE',
+    group: 'coding_agent',
+    iconUrl: '/icons/models/cursor.svg',
+    shareDomains: ['cursor.com', 'cursor.sh'],
+    shareExample: 'https://cursor.com/share/abc123',
+    exportGuide: '在 Cursor 对话右上角选择 Export as Markdown，直接拖入导出的 .md 文件'
+  },
+  {
+    id: 'deepseek',
+    label: 'DeepSeek',
+    group: 'chat_agent',
+    iconUrl: '/icons/models/deepseek.svg',
+    shareDomains: ['deepseek.com'],
+    shareExample: 'https://chat.deepseek.com/share/abc123',
+    exportGuide: '支持 chat.deepseek.com 分享链接，或从设置导出对话 JSON / Markdown'
+  },
+  {
+    id: 'doubao',
+    label: '豆包',
+    group: 'chat_agent',
+    iconUrl: '/icons/models/doubao.svg',
+    shareDomains: ['doubao.com'],
+    shareExample: 'https://www.doubao.com/thread/abc123',
+    exportGuide: '支持粘贴 doubao.com/thread 或 /chat 分享链接，或复制对话文本导入'
+  },
+  {
+    id: 'kimi',
+    label: 'Kimi',
+    group: 'chat_agent',
+    iconUrl: '/icons/models/kimi.svg',
+    shareDomains: ['kimi.moonshot.cn', 'moonshot.cn', 'kimi.ai', 'kimi.com'],
+    shareExample: 'https://kimi.moonshot.cn/share/abc123',
+    exportGuide: '支持粘贴 kimi.moonshot.cn / kimi.com 分享链接或复制长文对话导入'
+  },
+  {
+    id: 'qwen',
+    label: '通义千问',
+    group: 'chat_agent',
+    iconUrl: '/icons/models/qwen.svg',
+    shareDomains: ['qwen.aliyun.com', 'tongyi.aliyun.com', 'qianwen.aliyun.com', 'chat.qwen.ai', 'qwen.ai'],
+    shareExample: 'https://qwen.aliyun.com/share/abc123',
+    exportGuide: '支持粘贴 qwen.aliyun.com/share 永久链接，或导出 Markdown / HTML 上传'
+  },
+  {
+    id: 'zhipu',
+    label: '智谱清言',
+    group: 'chat_agent',
+    iconUrl: '/icons/models/zhipu.svg',
+    shareDomains: ['chatglm.cn', 'chat.z.ai', 'zhipuai.cn'],
+    shareExample: 'https://chatglm.cn/share/abc123',
+    exportGuide: '支持粘贴 chatglm.cn / chat.z.ai 分享链接或导出对话文本'
+  },
+  {
+    id: 'yuanbao',
+    label: '腾讯元宝',
+    group: 'chat_agent',
+    iconUrl: '/icons/models/hunyuan.svg',
+    shareDomains: ['yb.tencent.com', 'yuanbao.tencent.com', 'meeting.tencent.com'],
+    shareExample: 'https://yb.tencent.com/s/abc123',
+    exportGuide: '支持粘贴 yb.tencent.com/s 或元宝笔记分享链接，或复制内容导入'
+  },
+  {
+    id: 'wenxin',
+    label: '文心一言',
+    group: 'chat_agent',
+    iconUrl: '/icons/models/wenxin.svg',
+    shareDomains: ['yiyan.baidu.com'],
+    shareExample: 'https://yiyan.baidu.com/share/abc123',
+    exportGuide: '支持粘贴 yiyan.baidu.com 分享链接或导出对话文本'
+  },
+  {
+    id: 'stepfun',
+    label: '阶跃星辰',
+    group: 'chat_agent',
+    iconUrl: '/icons/models/stepfun.svg',
+    shareDomains: ['yuewen.cn', 'stepfun.com'],
+    shareExample: 'https://yuewen.cn/share/abc123',
+    exportGuide: '支持粘贴 yuewen.cn / stepfun.com 分享链接或导出对话文本'
+  },
+  {
+    id: 'manual',
+    label: '手动 / 其他',
+    group: 'chat_agent',
+    iconUrl: '/icons/models/custom.svg',
+    shareDomains: [],
+    shareExample: '',
+    exportGuide: '支持任意其他 AI 平台导出的 .json / .md / .html 文件或直接粘贴对话'
+  }
+]
+
+export const CODING_AGENT_PLATFORMS: ImportPlatformMeta[] = IMPORT_PLATFORMS.filter(
+  (item) => item.group === 'coding_agent'
+)
+
+export const CHAT_AGENT_PLATFORMS: ImportPlatformMeta[] = IMPORT_PLATFORMS.filter(
+  (item) => item.group === 'chat_agent'
+)
+
+const platformById = new Map<string, ImportPlatformMeta>(
+  IMPORT_PLATFORMS.map((item) => [item.id, item])
+)
+
+export function getImportPlatformMeta(id: string | null | undefined): ImportPlatformMeta | null {
+  if (!id) return null
+  return platformById.get(id) ?? null
+}
+
+export interface ShareUrlRecognitionResult {
+  valid: boolean
+  normalizedUrl?: string
+  platform: ImportPlatformMeta | null
+  error?: string
+}
+
+function hostMatchesDomain(hostname: string, domain: string): boolean {
+  return hostname === domain || hostname.endsWith(`.${domain}`)
+}
+
+export function recognizeShareUrl(rawUrl: string): ShareUrlRecognitionResult {
+  const trimmed = (rawUrl ?? '').trim()
+  if (!trimmed) {
+    return { valid: false, platform: null, error: '请输入分享链接' }
+  }
+  if (!/^https:\/\//i.test(trimmed)) {
+    return { valid: false, platform: null, error: '仅支持 https:// 开头的分享链接' }
+  }
+
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return { valid: false, platform: null, error: '链接格式不正确，请检查后重试' }
+  }
+  if (parsed.protocol !== 'https:') {
+    return { valid: false, platform: null, error: '仅支持 https:// 开头的分享链接' }
+  }
+
+  const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '')
+  let matched: ImportPlatformMeta | null = null
+  let matchedDomainLength = -1
+  for (const platform of IMPORT_PLATFORMS) {
+    for (const domain of platform.shareDomains) {
+      if (hostMatchesDomain(hostname, domain) && domain.length > matchedDomainLength) {
+        matched = platform
+        matchedDomainLength = domain.length
+      }
+    }
+  }
+
+  if (!matched) {
+    return {
+      valid: false,
+      platform: null,
+      error: '暂不支持该链接域名，请手动选择来源平台或上传导出文件'
+    }
+  }
+
+  return {
+    valid: true,
+    normalizedUrl: parsed.toString(),
+    platform: matched
+  }
+}

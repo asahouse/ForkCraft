@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { analyzeImportFile, parseToUCAS } from '../ucas'
-import type { UCASDocument } from '../ucas'
+import { VALID_SOURCE_PLATFORMS, analyzeImportFile, parseToUCAS } from '../ucas'
+import type { UCASDocument, UCASSourcePlatform } from '../ucas'
+import {
+  CHAT_AGENT_PLATFORMS,
+  CODING_AGENT_PLATFORMS,
+  IMPORT_PLATFORMS,
+  getImportPlatformMeta,
+  recognizeShareUrl
+} from '../platforms'
 
 describe('parseToUCAS — standard UCAS v1.0 JSON', () => {
   it('passes through a valid UCAS document unchanged', () => {
@@ -660,5 +667,155 @@ describe('analyzeImportFile — UCAS JSON and errors', () => {
 
   it('throws clear Chinese error on empty content', () => {
     expect(() => analyzeImportFile({ content: '   ' })).toThrow(/输入内容为空/)
+  })
+})
+
+describe('platforms — 15 import platforms registry', () => {
+  it('validates all 15 source platforms and matches platform metadata', () => {
+    expect(VALID_SOURCE_PLATFORMS).toHaveLength(15)
+    expect(IMPORT_PLATFORMS).toHaveLength(15)
+    expect(IMPORT_PLATFORMS.map((item) => item.id)).toEqual([...VALID_SOURCE_PLATFORMS])
+    expect(CODING_AGENT_PLATFORMS).toHaveLength(6)
+    expect(CHAT_AGENT_PLATFORMS).toHaveLength(9)
+    for (const id of VALID_SOURCE_PLATFORMS) {
+      const meta = getImportPlatformMeta(id)
+      expect(meta).not.toBeNull()
+      expect(meta?.label).toBeTruthy()
+      expect(meta?.iconUrl).toBeTruthy()
+      expect(meta?.exportGuide).toBeTruthy()
+    }
+    expect(getImportPlatformMeta('not-a-platform')).toBeNull()
+  })
+
+  it('accepts every valid platform in UCAS parsing and rejects unknown ones', () => {
+    for (const platform of VALID_SOURCE_PLATFORMS) {
+      const parsed = parseToUCAS(
+        JSON.stringify({
+          schema_version: '1.0',
+          source_platform: platform,
+          title: '平台校验',
+          nodes: [{ client_id: 'n1', role: 'user', content: 'hello', artifacts: [] }]
+        })
+      )
+      expect(parsed.source_platform).toBe(platform)
+    }
+    expect(() =>
+      parseToUCAS(
+        JSON.stringify({
+          schema_version: '1.0',
+          source_platform: 'unknown_platform',
+          title: '非法平台',
+          nodes: [{ client_id: 'n1', role: 'user', content: 'hello', artifacts: [] }]
+        })
+      )
+    ).toThrow(/source_platform 非法/)
+  })
+})
+
+describe('platforms — recognizeShareUrl', () => {
+  const cases: [string, UCASSourcePlatform][] = [
+    ['https://qoder.cn/share/abc123', 'qoder'],
+    ['https://www.qoder.com/share/abc123', 'qoder'],
+    ['https://www.trae.cn/share/abc123', 'trae'],
+    ['https://www.minimaxi.com/chat/share/abc123', 'minimax'],
+    ['https://www.doubao.com/thread/abc123', 'doubao'],
+    ['https://qwen.aliyun.com/share/abc123', 'qwen'],
+    ['https://yb.tencent.com/s/abc123', 'yuanbao']
+  ]
+
+  it.each(cases)('recognizes %s as %s', (url, expected) => {
+    const result = recognizeShareUrl(url)
+    expect(result.valid).toBe(true)
+    expect(result.platform?.id).toBe(expected)
+    expect(result.platform?.label).toBeTruthy()
+    expect(result.normalizedUrl).toBeTruthy()
+    expect(result.error).toBeUndefined()
+  })
+
+  it('rejects non-https, empty, unsupported and lookalike domains', () => {
+    for (const url of [
+      '',
+      '   ',
+      'http://qoder.cn/share/abc',
+      'ftp://qoder.cn/share/abc',
+      'not a url',
+      'https://example.com/share/abc',
+      'https://evilqoder.com/share/abc',
+      'https://qoder.cn.evil.com/share/abc'
+    ]) {
+      const result = recognizeShareUrl(url)
+      expect(result.valid).toBe(false)
+      expect(result.platform).toBeNull()
+      expect(result.error).toBeTruthy()
+    }
+  })
+})
+
+describe('analyzeImportFile — sourceUrl & platformHint passthrough', () => {
+  it('writes sourceUrl into doc.source_url and applies platformHint as explicit platform', () => {
+    const markdown = ['User: 帮我做一个页面', 'Assistant: 好的，这是结果'].join('\n')
+    const result = analyzeImportFile({
+      content: markdown,
+      fileName: 'chat.md',
+      sourceUrl: 'https://qoder.cn/share/abc123',
+      platformHint: 'qoder'
+    })
+    expect(result.doc.source_url).toBe('https://qoder.cn/share/abc123')
+    expect(result.detectedPlatform).toBe('qoder')
+    expect(result.platformConfidence).toBe('explicit')
+    expect(result.platformReason).toBe('已从分享链接域名自动识别来源平台')
+    expect(result.doc.source_platform).toBe('qoder')
+  })
+
+  it('keeps content-explicit platform when platformHint points elsewhere', () => {
+    const doc = {
+      schema_version: '1.0',
+      source_platform: 'kimi',
+      title: '显式平台优先',
+      nodes: [{ client_id: 'n1', role: 'user', content: 'hello', artifacts: [] }]
+    }
+    const result = analyzeImportFile({
+      content: JSON.stringify(doc),
+      sourceUrl: 'https://www.trae.cn/share/abc123',
+      platformHint: 'trae'
+    })
+    expect(result.detectedPlatform).toBe('kimi')
+    expect(result.platformConfidence).toBe('explicit')
+    expect(result.doc.source_platform).toBe('kimi')
+    expect(result.doc.source_url).toBe('https://www.trae.cn/share/abc123')
+  })
+
+  it('writes sourceUrl without requiring platformHint', () => {
+    const result = analyzeImportFile({
+      content: 'User: 你好\nAssistant: 你好',
+      sourceUrl: 'https://www.doubao.com/thread/abc123'
+    })
+    expect(result.doc.source_url).toBe('https://www.doubao.com/thread/abc123')
+    expect(result.detectedPlatform).toBeNull()
+    expect(result.platformConfidence).toBe('unknown')
+  })
+
+  it('infers newly added platforms from keywords and model names', () => {
+    const html = '<!-- generated by Trae CN -->\n<!DOCTYPE html><html><head><title>T</title></head><body></body></html>'
+    expect(analyzeImportFile({ content: html, fileName: 'app.html' }).detectedPlatform).toBe('trae')
+
+    const ucas = {
+      schema_version: '1.0',
+      source_platform: 'manual',
+      title: '模型推断',
+      nodes: [
+        {
+          client_id: 'n1',
+          parent_client_id: null,
+          role: 'assistant',
+          content: 'hello',
+          model_name: 'Qoder-CN',
+          artifacts: []
+        }
+      ]
+    }
+    const result = analyzeImportFile({ content: JSON.stringify(ucas) })
+    expect(result.detectedPlatform).toBe('qoder')
+    expect(result.platformConfidence).toBe('inferred')
   })
 })

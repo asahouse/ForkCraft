@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { maskText, maskUCAS, scanText } from '~/composables/useRedactor'
+import { getImportPlatformMeta } from '~/utils/platforms'
 import { analyzeImportFile } from '~/utils/ucas'
 import type {
   ImportAnalysisResult,
@@ -17,7 +18,9 @@ type DetectedArtifact = ImportAnalysisResult['detectedArtifacts'][number]
 interface ImportAnalyzePayload {
   content: string
   fileName?: string
-  sourceKind: 'file' | 'paste' | 'sample'
+  sourceKind: 'file' | 'paste' | 'sample' | 'link'
+  sourceUrl?: string
+  platformHint?: UCASSourcePlatform | null
 }
 
 interface FieldErrorItem {
@@ -62,16 +65,6 @@ const categoryOptions: { id: UCASCategory; label: string; hint: string }[] = [
   { id: 'image_gallery', label: '图文对比画廊', hint: '多图对比、设计稿评审、分步骤图文等' }
 ]
 
-const platformDisplays: Record<UCASSourcePlatform, { label: string; iconUrl: string }> = {
-  deepseek: { label: 'DeepSeek', iconUrl: '/icons/models/deepseek.svg' },
-  doubao: { label: '豆包', iconUrl: '/icons/models/doubao.svg' },
-  kimi: { label: 'Kimi', iconUrl: '/icons/models/kimi.svg' },
-  qwen: { label: '通义千问', iconUrl: '/icons/models/qwen.svg' },
-  chatgpt: { label: 'ChatGPT', iconUrl: '/icons/models/openai.svg' },
-  claude: { label: 'Claude', iconUrl: '/icons/models/claude.svg' },
-  manual: { label: '手动 / 其他', iconUrl: '/icons/models/custom.svg' }
-}
-
 const currentStep = ref<StepId>(1)
 const analysis = ref<ImportAnalysisResult | null>(null)
 const workingDoc = ref<UCASDocument | null>(null)
@@ -97,9 +90,14 @@ watch(selectedPlatform, (value) => {
 })
 
 const selectedPlatformInfo = computed(() => {
-  const platform = selectedPlatform.value
-  if (!platform) return { label: '未选择平台', iconUrl: '' }
-  return platformDisplays[platform] ?? platformDisplays.manual
+  const meta = getImportPlatformMeta(selectedPlatform.value)
+  if (!meta) return { label: '未选择平台', iconUrl: '' }
+  return { label: meta.label, iconUrl: meta.iconUrl }
+})
+
+const sourceUrlHref = computed(() => {
+  const url = (workingDoc.value?.source_url || '').trim()
+  return /^https:\/\//i.test(url) ? url : ''
 })
 
 const selectedCategoryLabel = computed(() => {
@@ -297,14 +295,24 @@ function applyAnalysisResult(result: ImportAnalysisResult, content: string) {
 function handleAnalyze(payload: ImportAnalyzePayload) {
   sourceError.value = ''
   try {
-    const result = analyzeImportFile({ content: payload.content, fileName: payload.fileName })
+    const result = analyzeImportFile({
+      content: payload.content,
+      fileName: payload.fileName,
+      sourceUrl: payload.sourceUrl,
+      platformHint: payload.platformHint
+    })
     applyAnalysisResult(result, payload.content)
-    sourceLabel.value =
-      payload.sourceKind === 'sample'
-        ? '3D 太阳系示例对话'
-        : payload.sourceKind === 'paste'
-          ? '粘贴的对话文本'
-          : payload.fileName || '已导入文件'
+    if (payload.sourceKind === 'link') {
+      const meta = getImportPlatformMeta(payload.platformHint ?? result.detectedPlatform)
+      sourceLabel.value = meta ? `${meta.label} 分享链接` : '分享链接导入'
+    } else {
+      sourceLabel.value =
+        payload.sourceKind === 'sample'
+          ? '3D 太阳系示例对话'
+          : payload.sourceKind === 'paste'
+            ? '粘贴的对话文本'
+            : payload.fileName || '已导入文件'
+    }
     loadedFromExtension.value = false
     currentStep.value = 2
     if (typeof window !== 'undefined') {
@@ -370,6 +378,7 @@ async function submitImport() {
       ...doc,
       title: workTitle.value.trim() || doc.title,
       source_platform: selectedPlatform.value || 'manual',
+      source_url: workingDoc.value.source_url || '',
       category: selectedCategory.value || result.detectedCategory,
       redaction_confirmed: true
     }
@@ -527,7 +536,7 @@ onMounted(() => {
     </nav>
 
     <div v-if="currentStep === 1" class="mt-6">
-      <ImportStepSource :external-error="sourceError" @analyze="handleAnalyze" />
+      <ImportStepSource :api-base="apiBase" :external-error="sourceError" @analyze="handleAnalyze" />
     </div>
 
     <div v-else-if="currentStep === 2 && analysis && workingDoc" class="mt-6">
@@ -569,6 +578,21 @@ onMounted(() => {
           >
             重新选择文件
           </button>
+        </div>
+
+        <div
+          v-if="workingDoc.source_url"
+          class="mt-3 flex min-w-0 items-baseline gap-1 rounded-[3px] border border-[#ECECEC] bg-[#FAFAFA] px-2.5 py-1.5 text-[11px] leading-snug"
+        >
+          <span class="shrink-0 font-medium text-[#858585]">来源链接：</span>
+          <a
+            v-if="sourceUrlHref"
+            :href="sourceUrlHref"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="break-all text-[#606060] underline underline-offset-2 hover:text-[#FA5C5C]"
+          >{{ workingDoc.source_url }}</a>
+          <span v-else class="break-all text-[#606060]">{{ workingDoc.source_url }}</span>
         </div>
 
         <div class="mt-4 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">

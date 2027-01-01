@@ -12,6 +12,9 @@ export const MODEL_ICON_KEYS = [
   'spark',
   'openai',
   'claude',
+  'qoder',
+  'trae',
+  'cursor',
   'custom'
 ] as const
 
@@ -47,6 +50,9 @@ export const MODEL_BRANDS: ModelBrand[] = [
   brand('spark', '讯飞星火', ['spark', 'xinghuo', '星火', '讯飞']),
   brand('openai', 'OpenAI / ChatGPT', ['gpt-', 'gpt-4o', 'openai', 'chatgpt', 'o1', 'o3']),
   brand('claude', 'Claude', ['claude', 'anthropic', 'sonnet', 'opus', 'haiku']),
+  brand('qoder', 'Qoder', ['qoder', 'qoderwork']),
+  brand('trae', 'Trae', ['trae']),
+  brand('cursor', 'Cursor', ['cursor']),
   brand('custom', '自备模型', ['custom', 'byok', '自备模型'])
 ]
 
