@@ -197,7 +197,7 @@ onBeforeUnmount(() => {
           <NuxtLink to="/import" class="transition-colors hover:text-[#222222]">上传作品</NuxtLink>
           <NuxtLink to="/my" class="transition-colors hover:text-[#222222]">我的作品</NuxtLink>
           <NuxtLink to="/settings" class="transition-colors hover:text-[#222222]">账号与密钥</NuxtLink>
-          <NuxtLink to="/p/2048-ueqefc" class="transition-colors hover:text-[#222222]">示例作品</NuxtLink>
+          <NuxtLink to="/p/solar-system-3d" class="transition-colors hover:text-[#222222]">示例作品</NuxtLink>
         </div>
       </div>
     </footer>

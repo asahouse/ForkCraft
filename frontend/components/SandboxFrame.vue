@@ -4,11 +4,13 @@ type ViewportMode = 'desktop' | 'mobile'
 const props = withDefaults(
   defineProps<{
     src: string
+    srcdoc?: string
     title?: string
     caption?: string
     initialViewport?: ViewportMode
   }>(),
   {
+    srcdoc: '',
     title: 'ForkCraft 作品在线预览',
     caption: '',
     initialViewport: 'desktop'
@@ -18,14 +20,17 @@ const props = withDefaults(
 const viewportMode = ref<ViewportMode>(props.initialViewport)
 const reloadSeed = ref(0)
 
+const hasRemoteSrc = computed(() => Boolean(props.src && props.src.trim()))
+const hasSrcdoc = computed(() => !hasRemoteSrc.value && Boolean(props.srcdoc && props.srcdoc.trim()))
+
 const frameSrc = computed(() => {
-  if (!props.src) return ''
+  if (!hasRemoteSrc.value) return ''
   if (reloadSeed.value === 0) return props.src
   const separator = props.src.includes('?') ? '&' : '?'
   return `${props.src}${separator}_r=${reloadSeed.value}`
 })
 
-const frameKey = computed(() => frameSrc.value)
+const frameKey = computed(() => (hasRemoteSrc.value ? frameSrc.value : `srcdoc-${reloadSeed.value}`))
 
 function setViewport(mode: ViewportMode) {
   viewportMode.value = mode
@@ -36,7 +41,7 @@ function reload() {
 }
 
 watch(
-  () => props.src,
+  () => [props.src, props.srcdoc],
   () => {
     reloadSeed.value = 0
   }
@@ -85,15 +90,25 @@ defineExpose({ reload, setViewport })
 
     <div class="flex justify-center bg-[#F9F9F9] p-3 sm:p-4">
       <div
-        v-if="frameSrc"
+        v-if="hasRemoteSrc || hasSrcdoc"
         class="overflow-hidden rounded-[3px] border border-[#E8E8E8] bg-white transition-[width] duration-200"
         :class="viewportMode === 'mobile' ? 'h-[620px] w-[375px] max-w-full' : 'h-[460px] w-full'"
       >
         <iframe
+          v-if="hasRemoteSrc"
           :key="frameKey"
           :src="frameSrc"
           :title="title"
           sandbox="allow-scripts allow-forms allow-popups"
+          referrerpolicy="no-referrer"
+          class="h-full w-full border-0 bg-white"
+        ></iframe>
+        <iframe
+          v-else
+          :key="frameKey"
+          :srcdoc="props.srcdoc"
+          :title="title"
+          sandbox="allow-scripts"
           referrerpolicy="no-referrer"
           class="h-full w-full border-0 bg-white"
         ></iframe>

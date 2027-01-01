@@ -109,6 +109,10 @@ const { data: detailRes, error: detailError, refresh: refreshDetail } = await us
   }
 )
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+import { DEMO_SOLAR_V1_HTML, DEMO_SOLAR_V2_HTML } from '~/utils/demoSolar'
+
 function buildDemoProject(targetSlug: string): PublicProject | null {
   if (targetSlug === 'solar-system-3d') {
     return {
@@ -188,6 +192,7 @@ function buildDemoProject(targetSlug: string): PublicProject | null {
           id: 'demo-solar-v1',
           artifact_type: 'html',
           title: '初版 · 八大行星轨道',
+          source_code: DEMO_SOLAR_V1_HTML,
           safety_checked: true,
           created_at: '2026-12-28T09:00:35Z'
         },
@@ -195,6 +200,7 @@ function buildDemoProject(targetSlug: string): PublicProject | null {
           id: 'demo-solar-v2',
           artifact_type: 'html',
           title: '终版 · 拖拽交互与星尘背景',
+          source_code: DEMO_SOLAR_V2_HTML,
           safety_checked: true,
           created_at: '2026-12-28T09:05:40Z'
         }
@@ -460,11 +466,22 @@ const activeArtifactIndex = computed(() =>
 
 const sandboxOrigin = computed(() => String(config.public.sandboxOrigin || 'http://sandbox.localhost').replace(/\/+$/, ''))
 
-const activeSandboxSrc = computed(() => {
-  const artifact = activeArtifact.value
+function resolveArtifactSandboxUrl(artifact: PublicArtifact | null): string {
   if (!artifact) return ''
   if (artifact.sandbox_url) return artifact.sandbox_url
-  return `${sandboxOrigin.value}/render/${encodeURIComponent(artifact.id)}`
+  if (UUID_RE.test(artifact.id)) return `${sandboxOrigin.value}/render/${encodeURIComponent(artifact.id)}`
+  return ''
+}
+
+const activeSandboxSrc = computed(() => resolveArtifactSandboxUrl(activeArtifact.value))
+
+const activeSandboxSrcdoc = computed(() => {
+  const artifact = activeArtifact.value
+  if (!artifact) return ''
+  if (activeSandboxSrc.value) return ''
+  if (!isPlayableArtifact(artifact)) return ''
+  const source = artifact.source_code || ''
+  return source.trim() ? source : ''
 })
 
 const activeArtifactCaption = computed(() => {
@@ -629,7 +646,7 @@ function detectNodeRichContent(node: PublicProjectNode): RichContentInfo | null 
       title: linked?.title || 'HTML 产物源码',
       content: fullHtml,
       introText,
-      sandboxUrl: linked?.sandbox_url || '',
+      sandboxUrl: resolveArtifactSandboxUrl(linked || null),
       lines: fullHtml.split(/\r?\n/).length,
       chars: fullHtml.length
     }
@@ -1045,6 +1062,7 @@ useSeoMeta({
         <SandboxFrame
           v-if="activeArtifactMode === 'sandbox'"
           :src="activeSandboxSrc"
+          :srcdoc="activeSandboxSrcdoc"
           :title="`${project.title} 在线预览`"
           :caption="activeArtifactCaption"
         />
