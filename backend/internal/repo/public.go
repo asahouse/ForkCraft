@@ -52,10 +52,11 @@ type ExploreItem struct {
 
 // ExploreResult is the paginated explore payload.
 type ExploreResult struct {
-	Items    []ExploreItem `json:"items"`
-	Total    int           `json:"total"`
-	Page     int           `json:"page"`
-	PageSize int           `json:"page_size"`
+	Items          []ExploreItem  `json:"items"`
+	Total          int            `json:"total"`
+	Page           int            `json:"page"`
+	PageSize       int            `json:"page_size"`
+	CategoryCounts map[string]int `json:"category_counts"`
 }
 
 // ProjectDetail returns everything needed by the public project SSR page.
@@ -284,12 +285,67 @@ func ListExplore(ctx context.Context, pool *db.Pool, filter ExploreFilter) (*Exp
 		return nil, err
 	}
 
+	counts, err := loadExploreCategoryCounts(ctx, raw)
+	if err != nil {
+		return nil, err
+	}
+
 	return &ExploreResult{
-		Items:    items,
-		Total:    total,
-		Page:     page,
-		PageSize: pageSize,
+		Items:          items,
+		Total:          total,
+		Page:           page,
+		PageSize:       pageSize,
+		CategoryCounts: counts,
 	}, nil
+}
+
+func loadExploreCategoryCounts(ctx context.Context, q queryer) (map[string]int, error) {
+	rows, err := q.Query(ctx,
+		`SELECT category, COUNT(*) FROM projects
+		 WHERE visibility = 'public' AND audit_status = 'approved'
+		 GROUP BY category`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	found := make(map[string]int, 4)
+	for rows.Next() {
+		var (
+			category string
+			count    int
+		)
+		if err := rows.Scan(&category, &count); err != nil {
+			return nil, err
+		}
+		found[category] = count
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return buildCategoryCounts(found), nil
+}
+
+func buildCategoryCounts(found map[string]int) map[string]int {
+	counts := map[string]int{
+		"all":           0,
+		"html_app":      0,
+		"doc_report":    0,
+		"image_gallery": 0,
+	}
+	total := 0
+	for category, count := range found {
+		if count <= 0 {
+			continue
+		}
+		total += count
+		if _, known := counts[category]; known && category != "all" {
+			counts[category] = count
+		}
+	}
+	counts["all"] = total
+	return counts
 }
 
 // GetProjectBySlug loads project detail, ordered conversation nodes, artifacts

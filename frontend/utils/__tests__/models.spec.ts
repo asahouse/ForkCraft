@@ -10,9 +10,9 @@ import {
 } from '../models'
 
 describe('models — official icon mapping', () => {
-  it('exposes all 11 official SVG icons', () => {
-    expect(MODEL_ICON_KEYS).toHaveLength(11)
-    expect(MODEL_BRANDS).toHaveLength(11)
+  it('exposes all 14 official SVG icons', () => {
+    expect(MODEL_ICON_KEYS).toHaveLength(14)
+    expect(MODEL_BRANDS).toHaveLength(14)
     for (const brand of MODEL_BRANDS) {
       expect(brand.iconUrl).toBe(`/icons/models/${brand.key}.svg`)
     }
@@ -33,6 +33,21 @@ describe('models — official icon mapping', () => {
     expect(findModelBrand('Spark Max')?.key).toBe('spark')
     expect(findModelBrand('通义千问')?.key).toBe('qwen')
     expect(findModelBrand('星火大模型')?.key).toBe('spark')
+  })
+
+  it('resolves OpenAI, Claude and custom/BYOK models to their own distinct icons', () => {
+    expect(resolveModelBrand('gpt-4o').iconUrl).toBe('/icons/models/openai.svg')
+    expect(resolveModelBrand('gpt-4o-mini').iconUrl).toBe('/icons/models/openai.svg')
+    expect(resolveModelBrand('o3-mini').iconUrl).toBe('/icons/models/openai.svg')
+    expect(resolveModelBrand('ChatGPT').iconUrl).toBe('/icons/models/openai.svg')
+    expect(resolveModelBrand('claude-3-7-sonnet').iconUrl).toBe('/icons/models/claude.svg')
+    expect(resolveModelBrand('claude-opus-4').iconUrl).toBe('/icons/models/claude.svg')
+    expect(resolveModelBrand('custom-model').iconUrl).toBe('/icons/models/custom.svg')
+    expect(resolveModelBrand('byok').iconUrl).toBe('/icons/models/custom.svg')
+    expect(resolveModelBrand('自备模型').iconUrl).toBe('/icons/models/custom.svg')
+    const urls = ['gpt-4o', 'claude-3-7-sonnet', 'custom-model'].map((name) => getModelIconUrl(name))
+    expect(urls.every((url) => url !== '/icons/models/deepseek.svg')).toBe(true)
+    expect(new Set(urls).size).toBe(3)
   })
 
   it('falls back to the first brand for unknown names', () => {

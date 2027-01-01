@@ -42,7 +42,7 @@ const VIEW_TABS: Array<{ key: ViewMode; label: string; hint: string }> = [
 const gridClass = computed(() => {
   if (props.slots.length <= 1) return 'grid-cols-1'
   if (props.slots.length === 2) return 'grid-cols-1 lg:grid-cols-2'
-  return 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'
+  return 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'
 })
 
 function statusLabel(status: SlotStatus): string {
@@ -272,7 +272,7 @@ function diffSign(row: DiffRow): string {
       <article
         v-for="slot in slots"
         :key="slot.slot_id"
-        class="flex min-w-0 flex-col overflow-hidden rounded-[3px] border border-[#E8E8E8] bg-white"
+        class="min-w-0 flex flex-col overflow-hidden rounded-[3px] border border-[#E8E8E8] bg-white"
       >
         <header class="border-b border-[#E8E8E8] bg-[#FAFAFA] px-3 py-3">
           <div class="flex flex-wrap items-center gap-1.5">

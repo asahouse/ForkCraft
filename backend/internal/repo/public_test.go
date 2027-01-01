@@ -91,6 +91,26 @@ func TestExploreOrderSQLAlwaysHasDeterministicTieBreaker(t *testing.T) {
 	}
 }
 
+func TestBuildCategoryCountsDefaultsAndSumsAll(t *testing.T) {
+	got := buildCategoryCounts(map[string]int{"html_app": 5, "doc_report": 3})
+	want := map[string]int{"all": 8, "html_app": 5, "doc_report": 3, "image_gallery": 0}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("buildCategoryCounts = %#v, want %#v", got, want)
+	}
+
+	empty := buildCategoryCounts(nil)
+	wantEmpty := map[string]int{"all": 0, "html_app": 0, "doc_report": 0, "image_gallery": 0}
+	if !reflect.DeepEqual(empty, wantEmpty) {
+		t.Fatalf("buildCategoryCounts(nil) = %#v, want %#v", empty, wantEmpty)
+	}
+
+	withUnknown := buildCategoryCounts(map[string]int{"html_app": 2, "image_gallery": 4, "legacy": 1})
+	wantUnknown := map[string]int{"all": 7, "html_app": 2, "doc_report": 0, "image_gallery": 4}
+	if !reflect.DeepEqual(withUnknown, wantUnknown) {
+		t.Fatalf("buildCategoryCounts(withUnknown) = %#v, want %#v", withUnknown, wantUnknown)
+	}
+}
+
 func TestBuildExploreWhereTagFilter(t *testing.T) {
 	where, args := buildExploreWhere(ExploreFilter{Tag: " #3D网页 "})
 	if !strings.Contains(where, "$1 = ANY(p.tags)") {

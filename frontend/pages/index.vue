@@ -37,6 +37,7 @@ interface ExplorePayload {
   total?: number
   page?: number
   page_size?: number
+  category_counts?: Record<string, number>
 }
 
 type SortKey = 'hot' | 'forks' | 'new'
@@ -446,6 +447,17 @@ const usingFallback = computed(() => Boolean(exploreError.value) || !exploreRes.
 const sourceProjects = computed<ExploreProject[]>(() => (usingFallback.value ? fallbackProjects : remoteItems.value))
 
 const categoryCounts = computed<Record<string, number>>(() => {
+  if (!usingFallback.value) {
+    const remote = remotePayload.value?.category_counts
+    if (remote && typeof remote === 'object') {
+      return {
+        all: Number(remote.all) || 0,
+        html_app: Number(remote.html_app) || 0,
+        doc_report: Number(remote.doc_report) || 0,
+        image_gallery: Number(remote.image_gallery) || 0
+      }
+    }
+  }
   const counts: Record<string, number> = {
     all: sourceProjects.value.length,
     html_app: 0,

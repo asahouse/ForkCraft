@@ -9,7 +9,10 @@ export const MODEL_ICON_KEYS = [
   'minimax',
   'stepfun',
   'baichuan',
-  'spark'
+  'spark',
+  'openai',
+  'claude',
+  'custom'
 ] as const
 
 export type ModelIconKey = (typeof MODEL_ICON_KEYS)[number]
@@ -41,7 +44,10 @@ export const MODEL_BRANDS: ModelBrand[] = [
   brand('minimax', 'MiniMax', ['minimax', 'abab']),
   brand('stepfun', '阶跃星辰', ['stepfun', 'step-', '阶跃', '跃问']),
   brand('baichuan', '百川智能', ['baichuan', '百川']),
-  brand('spark', '讯飞星火', ['spark', 'xinghuo', '星火', '讯飞'])
+  brand('spark', '讯飞星火', ['spark', 'xinghuo', '星火', '讯飞']),
+  brand('openai', 'OpenAI / ChatGPT', ['gpt-', 'gpt-4o', 'openai', 'chatgpt', 'o1', 'o3']),
+  brand('claude', 'Claude', ['claude', 'anthropic', 'sonnet', 'opus', 'haiku']),
+  brand('custom', '自备模型', ['custom', 'byok', '自备模型'])
 ]
 
 const brandByKey = new Map<ModelIconKey, ModelBrand>(MODEL_BRANDS.map((item) => [item.key, item]))
@@ -52,7 +58,7 @@ export function getModelBrandByKey(key: string): ModelBrand | undefined {
 
 /**
  * Fuzzy-matches a model name (e.g. "deepseek-ai/DeepSeek-V3", "Qwen-Max")
- * to one of the 11 official model icon brands. Returns null when unknown.
+ * to one of the official model icon brands. Returns null when unknown.
  */
 export function findModelBrand(modelName?: string | null): ModelBrand | null {
   if (!modelName) return null
