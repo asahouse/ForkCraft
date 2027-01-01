@@ -631,3 +631,806 @@ export function parseToUCAS(raw: string, opts: ParseToUCASOptions = {}): UCASDoc
 
   return parseMarkdownDialogue(input, requestedPlatform, requestedCategory)
 }
+
+export type ImportDetectedFormat =
+  | 'ucas_json'
+  | 'chatgpt_json'
+  | 'generic_json'
+  | 'markdown_dialogue'
+  | 'markdown_doc'
+  | 'html_file'
+
+export interface DetectedArtifactSummary {
+  type: UCASArtifactType
+  title: string
+  nodeIndex: number
+}
+
+export interface ImportAnalysisResult {
+  doc: UCASDocument
+  detectedFormat: ImportDetectedFormat
+  detectedFormatLabel: string
+  detectedPlatform: UCASSourcePlatform | null
+  platformConfidence: 'explicit' | 'inferred' | 'unknown'
+  platformReason: string
+  detectedCategory: UCASCategory
+  categoryReason: string
+  detectedArtifacts: DetectedArtifactSummary[]
+  turnCount: number
+}
+
+export interface AnalyzeImportInput {
+  content: string
+  fileName?: string
+  mimeType?: string
+}
+
+const FORMAT_LABELS: Record<ImportDetectedFormat, string> = {
+  ucas_json: 'ForkCraft 标准对话包 (UCAS JSON)',
+  chatgpt_json: 'ChatGPT 官方导出文件 (.json)',
+  generic_json: '通用 AI 对话导出 (.json)',
+  markdown_dialogue: 'Markdown 多轮对话记录',
+  markdown_doc: 'Markdown 文稿 / 研报',
+  html_file: '单文件 HTML 网页'
+}
+
+const IMAGE_GALLERY_MAX_TEXT_LENGTH = 2000
+
+interface PlatformKeywordRule {
+  platform: Exclude<UCASSourcePlatform, 'manual'>
+  pattern: RegExp
+}
+
+const PLATFORM_KEYWORD_RULES: PlatformKeywordRule[] = [
+  { platform: 'deepseek', pattern: /deepseek|深度求索/i },
+  { platform: 'doubao', pattern: /doubao|豆包/i },
+  { platform: 'kimi', pattern: /kimi|moonshot|月之暗面/i },
+  { platform: 'qwen', pattern: /qwen|tongyi|通义千问|通义/i },
+  { platform: 'claude', pattern: /claude|anthropic/i },
+  { platform: 'chatgpt', pattern: /chatgpt|openai|\bgpt\b|\bgpt[-_ ]?\d/i }
+]
+
+type PlatformConfidence = 'explicit' | 'inferred' | 'unknown'
+
+interface PlatformInference {
+  platform: UCASSourcePlatform | null
+  confidence: PlatformConfidence
+  reason: string
+}
+
+function inferPlatformFromText(text: string): Exclude<UCASSourcePlatform, 'manual'> | null {
+  if (!text) return null
+  for (const rule of PLATFORM_KEYWORD_RULES) {
+    if (rule.pattern.test(text)) return rule.platform
+  }
+  return null
+}
+
+function splitFileName(fileName?: string): { extension: string; baseName: string } {
+  const raw = (fileName ?? '').trim()
+  if (!raw) return { extension: '', baseName: '' }
+  const leaf = raw.split(/[\\/]/).pop() ?? ''
+  const dot = leaf.lastIndexOf('.')
+  if (dot > 0 && dot < leaf.length - 1) {
+    return { extension: leaf.slice(dot + 1).toLowerCase(), baseName: leaf.slice(0, dot).trim() }
+  }
+  return { extension: '', baseName: leaf.trim() }
+}
+
+function decodeBasicHtmlEntities(value: string): string {
+  return value
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+}
+
+function extractHtmlTitle(content: string): string {
+  const match = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(content)
+  if (!match) return ''
+  return decodeBasicHtmlEntities(match[1].replace(/\s+/g, ' ').trim()).trim()
+}
+
+function hasDialogueMarkers(content: string): boolean {
+  let userCount = 0
+  let assistantCount = 0
+  for (const line of content.replace(/\r\n?/g, '\n').split('\n')) {
+    const header = matchRoleHeader(line)
+    if (!header) continue
+    if (header.role === 'user') userCount++
+    else if (header.role === 'assistant') assistantCount++
+  }
+  return (userCount > 0 && assistantCount > 0) || userCount + assistantCount >= 2
+}
+
+function deriveCodeBlockTitle(type: UCASArtifactType, code: string, index: number): string {
+  if (type === 'html') {
+    const title = extractHtmlTitle(code)
+    if (title) return truncateRunes(title, MAX_TITLE_RUNES)
+    return `HTML 代码块 ${index}`
+  }
+  if (type === 'svg') return `SVG 图形 ${index}`
+  if (type === 'mermaid') return `Mermaid 图表 ${index}`
+  return `代码块 ${index}`
+}
+
+function scanDetectedArtifacts(nodes: UCASNode[]): DetectedArtifactSummary[] {
+  const summaries: DetectedArtifactSummary[] = []
+  nodes.forEach((node, nodeIndex) => {
+    for (const artifact of node.artifacts) {
+      summaries.push({
+        type: artifact.artifact_type,
+        title: artifact.title || `${artifact.artifact_type.toUpperCase()} 产物`,
+        nodeIndex
+      })
+    }
+    const fencePattern = /```(html|svg|mermaid)[ \t]*\r?\n([\s\S]*?)```/gi
+    let match: RegExpExecArray | null
+    let blockIndex = 0
+    while ((match = fencePattern.exec(node.content)) !== null) {
+      blockIndex++
+      const type = match[1].toLowerCase() as UCASArtifactType
+      const code = match[2] ?? ''
+      summaries.push({
+        type,
+        title: deriveCodeBlockTitle(type, code, blockIndex),
+        nodeIndex
+      })
+    }
+  })
+  return summaries
+}
+
+function countMarkdownImages(content: string): number {
+  const matches = content.match(/!\[[^\]]*\]\([^)]+\)/g)
+  return matches ? matches.length : 0
+}
+
+function determineCategory(
+  nodes: UCASNode[],
+  artifacts: DetectedArtifactSummary[]
+): { category: UCASCategory; reason: string } {
+  const hasHtmlLikeArtifact = artifacts.some(
+    (artifact) =>
+      artifact.type === 'html' || artifact.type === 'svg' || artifact.type === 'mermaid'
+  )
+  const hasHtmlDocument = nodes.some((node) =>
+    /<!doctype\s+html|<html[\s>]/i.test(node.content)
+  )
+  if (hasHtmlLikeArtifact || hasHtmlDocument) {
+    return {
+      category: 'html_app',
+      reason: '检测到 HTML / SVG / Mermaid 产物或网页代码块，已自动归类为可运行 HTML 网页'
+    }
+  }
+
+  const hasImageArtifact = artifacts.some((artifact) => artifact.type === 'image')
+  const markdownImageCount = nodes.reduce(
+    (sum, node) => sum + countMarkdownImages(node.content),
+    0
+  )
+  const totalTextLength = nodes.reduce((sum, node) => sum + node.content.length, 0)
+  if (
+    hasImageArtifact ||
+    (markdownImageCount >= 2 && totalTextLength <= IMAGE_GALLERY_MAX_TEXT_LENGTH)
+  ) {
+    return {
+      category: 'image_gallery',
+      reason: '检测到图片产物或多张 Markdown 图片且正文较短，已自动归类为图片画廊'
+    }
+  }
+
+  return {
+    category: 'doc_report',
+    reason: '未检测到网页代码或画廊图片产物，已自动归类为商业研报与图文'
+  }
+}
+
+function inferPlatformForHtml(html: string, baseName: string): PlatformInference {
+  const comments = html.match(/<!--[\s\S]*?-->/g) ?? []
+  const platform = inferPlatformFromText(`${baseName}\n${comments.join('\n')}`)
+  if (platform) {
+    return {
+      platform,
+      confidence: 'inferred',
+      reason: `在文件名或 HTML 注释中检测到 ${platform} 关键字，已推断生成平台`
+    }
+  }
+  return {
+    platform: null,
+    confidence: 'unknown',
+    reason: '单文件 HTML 未包含平台元数据，请手动选择生成平台'
+  }
+}
+
+function inferPlatformForMarkdown(content: string, baseName: string): PlatformInference {
+  const head = content.slice(0, 1000)
+  const platform = inferPlatformFromText(`${baseName}\n${head}`)
+  if (platform) {
+    return {
+      platform,
+      confidence: 'inferred',
+      reason: `文本头部或文件名中出现 ${platform} 平台特征，已推断生成平台`
+    }
+  }
+  return {
+    platform: null,
+    confidence: 'unknown',
+    reason: '未在正文头部或文件名中发现明确的平台特征，请手动选择生成平台'
+  }
+}
+
+function inferPlatformFromModelNames(nodes: unknown): UCASSourcePlatform | null {
+  if (!Array.isArray(nodes)) return null
+  const names: string[] = []
+  for (const node of nodes) {
+    if (isRecord(node) && typeof node.model_name === 'string' && node.model_name.trim() !== '') {
+      names.push(node.model_name)
+    }
+  }
+  return inferPlatformFromText(names.join('\n'))
+}
+
+function extractMarkdownDocTitle(content: string, baseName: string): string {
+  const firstLine =
+    content
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) ?? ''
+  const heading = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(firstLine)
+  if (heading) {
+    const title = heading[1].trim()
+    if (title) return title
+  }
+  if (baseName.trim()) return baseName.trim()
+  return '未命名文稿'
+}
+
+function analyzeHtmlFile(trimmed: string, baseName: string): ImportAnalysisResult {
+  const extractedTitle = extractHtmlTitle(trimmed)
+  const title = truncateRunes(
+    extractedTitle || baseName || '未命名网页作品',
+    MAX_TITLE_RUNES
+  )
+  if (utf8ByteLength(trimmed) > MAX_ARTIFACT_BYTES) {
+    throw new Error('HTML 文件超过 512KB 限制，请精简后再导入。')
+  }
+
+  const artifact: UCASArtifact = {
+    artifact_type: 'html',
+    title,
+    source_code: trimmed
+  }
+  const node: UCASNode = {
+    client_id: 'n1',
+    parent_client_id: null,
+    branch_label: 'main',
+    role: 'assistant',
+    content: `已导入单文件交互网页：${title}`,
+    reasoning: null,
+    model_name: null,
+    artifacts: [artifact]
+  }
+  const platformInfo = inferPlatformForHtml(trimmed, baseName)
+  const doc: UCASDocument = {
+    schema_version: UCAS_SCHEMA_VERSION,
+    source_platform: platformInfo.platform ?? 'manual',
+    source_url: '',
+    title,
+    category: 'html_app',
+    exported_at: new Date().toISOString(),
+    redaction_confirmed: false,
+    redaction_stats: { secrets_masked: 0, pii_masked: 0 },
+    nodes: [node]
+  }
+
+  return {
+    doc,
+    detectedFormat: 'html_file',
+    detectedFormatLabel: FORMAT_LABELS.html_file,
+    detectedPlatform: platformInfo.platform,
+    platformConfidence: platformInfo.confidence,
+    platformReason: platformInfo.reason,
+    detectedCategory: 'html_app',
+    categoryReason: '检测到 HTML 网页文件结构，已自动提取可运行网页产物',
+    detectedArtifacts: [{ type: 'html', title, nodeIndex: 0 }],
+    turnCount: 1
+  }
+}
+
+function isGenericMessageRecord(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value)) return false
+  const hasRoleKey = 'role' in value || 'sender' in value || 'author' in value
+  const hasContentKey =
+    'content' in value || 'text' in value || 'message' in value || 'parts' in value
+  return hasRoleKey && hasContentKey
+}
+
+function normalizeGenericRole(value: unknown): UCASRole | null {
+  if (typeof value !== 'string') return null
+  const key = value.trim().toLowerCase()
+  if (key === 'user' || key === 'human' || key === '用户' || key === '提问') return 'user'
+  if (
+    key === 'assistant' ||
+    key === 'ai' ||
+    key === 'bot' ||
+    key === 'model' ||
+    key === '助手' ||
+    key === '回答'
+  ) {
+    return 'assistant'
+  }
+  if (key === 'system' || key === '系统') return 'system'
+  return null
+}
+
+function extractGenericRole(message: Record<string, unknown>): UCASRole | null {
+  for (const key of ['role', 'sender'] as const) {
+    const role = normalizeGenericRole(message[key])
+    if (role) return role
+  }
+  if (typeof message.author === 'string') {
+    return normalizeGenericRole(message.author)
+  }
+  if (isRecord(message.author)) {
+    return normalizeGenericRole(message.author.role)
+  }
+  return null
+}
+
+function extractGenericContentValue(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value)) {
+    const parts: string[] = []
+    for (const item of value) {
+      if (typeof item === 'string') {
+        parts.push(item)
+      } else if (isRecord(item)) {
+        if (typeof item.text === 'string') parts.push(item.text)
+        else if (typeof item.content === 'string') parts.push(item.content)
+        else if (isRecord(item.text) && typeof item.text.value === 'string') {
+          parts.push(item.text.value)
+        }
+      }
+    }
+    return parts.join('')
+  }
+  if (isRecord(value)) {
+    if (typeof value.text === 'string') return value.text
+    if (typeof value.content === 'string') return value.content
+  }
+  return ''
+}
+
+function extractGenericContent(message: Record<string, unknown>): string {
+  for (const key of ['content', 'text', 'parts', 'message'] as const) {
+    if (message[key] !== undefined) {
+      const content = extractGenericContentValue(message[key])
+      if (content.trim() !== '') return content
+    }
+  }
+  return ''
+}
+
+function extractGenericModelName(message: Record<string, unknown>): string | null {
+  for (const key of ['model', 'model_name'] as const) {
+    const value = message[key]
+    if (typeof value === 'string' && value.trim() !== '') return value
+  }
+  return null
+}
+
+function extractMessageArraysFromRecord(
+  record: Record<string, unknown>,
+  depth: number
+): Record<string, unknown>[][] {
+  const result: Record<string, unknown>[][] = []
+  if (depth > 3) return result
+
+  for (const key of ['chat_messages', 'messages'] as const) {
+    const list = record[key]
+    if (Array.isArray(list)) {
+      const messages = list.filter(isGenericMessageRecord)
+      if (messages.length > 0) result.push(messages)
+    }
+  }
+
+  if (result.length === 0 && Array.isArray(record.conversations)) {
+    for (const item of record.conversations) {
+      if (isRecord(item)) {
+        result.push(...extractMessageArraysFromRecord(item, depth + 1))
+      }
+    }
+  }
+
+  if (result.length === 0 && isGenericMessageRecord(record)) {
+    result.push([record])
+  }
+  return result
+}
+
+function extractMessageArrays(value: unknown): Record<string, unknown>[][] {
+  if (Array.isArray(value)) {
+    if (value.length > 0 && value.every(isGenericMessageRecord)) {
+      return [value as Record<string, unknown>[]]
+    }
+    if (value.length > 0 && value.some(isGenericMessageRecord)) {
+      const messages = value.filter(isGenericMessageRecord)
+      if (messages.length > 0) return [messages]
+    }
+    const result: Record<string, unknown>[][] = []
+    for (const item of value) {
+      if (isRecord(item)) {
+        result.push(...extractMessageArraysFromRecord(item, 1))
+      }
+    }
+    return result
+  }
+  if (isRecord(value)) {
+    return extractMessageArraysFromRecord(value, 0)
+  }
+  return []
+}
+
+function convertGenericMessages(messages: Record<string, unknown>[]): UCASNode[] {
+  const nodes: UCASNode[] = []
+  for (const message of messages) {
+    const role = extractGenericRole(message)
+    if (!role) continue
+    const content = extractGenericContent(message)
+    if (content.trim() === '') continue
+    const index = nodes.length
+    nodes.push({
+      client_id: `n${index + 1}`,
+      parent_client_id: index === 0 ? null : `n${index}`,
+      branch_label: 'main',
+      role,
+      content,
+      reasoning: null,
+      model_name: extractGenericModelName(message),
+      artifacts: []
+    })
+  }
+  return nodes
+}
+
+function extractGenericTitleCandidate(parsed: unknown): string {
+  const pick = (record: Record<string, unknown>): string => {
+    for (const key of ['title', 'name', 'chat_name'] as const) {
+      const value = record[key]
+      if (typeof value === 'string' && value.trim() !== '') return value.trim()
+    }
+    return ''
+  }
+  if (isRecord(parsed)) {
+    const direct = pick(parsed)
+    if (direct) return direct
+    if (Array.isArray(parsed.conversations)) {
+      for (const item of parsed.conversations) {
+        if (isRecord(item)) {
+          const nested = pick(item)
+          if (nested) return nested
+        }
+      }
+    }
+  }
+  if (Array.isArray(parsed)) {
+    for (const item of parsed) {
+      if (isRecord(item)) {
+        const nested = pick(item)
+        if (nested) return nested
+      }
+    }
+  }
+  return ''
+}
+
+function collectGenericPlatformHints(
+  parsed: unknown,
+  messages: Record<string, unknown>[]
+): string[] {
+  const texts: string[] = []
+  const visitRecord = (record: Record<string, unknown>): void => {
+    for (const key of ['platform', 'source', 'provider', 'model', 'model_name'] as const) {
+      const value = record[key]
+      if (typeof value === 'string' && value.trim() !== '') texts.push(value)
+      else if (typeof value === 'number') texts.push(String(value))
+    }
+  }
+
+  if (isRecord(parsed)) {
+    visitRecord(parsed)
+    if (Array.isArray(parsed.conversations)) {
+      for (const item of parsed.conversations) {
+        if (isRecord(item)) visitRecord(item)
+      }
+    }
+  } else if (Array.isArray(parsed)) {
+    for (const item of parsed) {
+      if (isRecord(item)) visitRecord(item)
+    }
+  }
+
+  for (const message of messages) {
+    for (const key of ['model', 'model_name'] as const) {
+      const value = message[key]
+      if (typeof value === 'string' && value.trim() !== '') texts.push(value)
+    }
+  }
+  return texts
+}
+
+function analyzeUcasJson(parsed: Record<string, unknown>): ImportAnalysisResult {
+  const rawPlatform = parsed.source_platform
+  let detectedPlatform: UCASSourcePlatform | null = null
+  let platformConfidence: PlatformConfidence = 'unknown'
+  let platformReason = ''
+  let platformForDoc: UCASSourcePlatform | undefined
+
+  if (isSourcePlatform(rawPlatform) && rawPlatform !== 'manual') {
+    detectedPlatform = rawPlatform
+    platformConfidence = 'explicit'
+    platformReason = `UCAS 文档显式声明来源平台为 ${rawPlatform}`
+    platformForDoc = rawPlatform
+  } else {
+    const modelPlatform = inferPlatformFromModelNames(parsed.nodes)
+    if (modelPlatform) {
+      detectedPlatform = modelPlatform
+      platformConfidence = 'inferred'
+      platformReason = `根据节点 model_name 推断生成平台为 ${modelPlatform}`
+      platformForDoc = modelPlatform
+    } else {
+      detectedPlatform = null
+      platformConfidence = 'unknown'
+      platformReason = 'UCAS 文档未显式声明来源平台且无法从模型名称推断，请手动选择生成平台'
+    }
+  }
+
+  const doc = normalizeUCASDocument(parsed, platformForDoc)
+  const detectedArtifacts = scanDetectedArtifacts(doc.nodes)
+  const explicitCategory = isCategory(parsed.category) ? parsed.category : null
+  let detectedCategory: UCASCategory
+  let categoryReason: string
+
+  if (explicitCategory) {
+    detectedCategory = explicitCategory
+    doc.category = explicitCategory
+    categoryReason = `UCAS 文档显式指定作品类型为 ${explicitCategory}`
+  } else {
+    const determined = determineCategory(doc.nodes, detectedArtifacts)
+    detectedCategory = determined.category
+    doc.category = determined.category
+    categoryReason = determined.reason
+  }
+
+  return {
+    doc,
+    detectedFormat: 'ucas_json',
+    detectedFormatLabel: FORMAT_LABELS.ucas_json,
+    detectedPlatform,
+    platformConfidence,
+    platformReason,
+    detectedCategory,
+    categoryReason,
+    detectedArtifacts,
+    turnCount: doc.nodes.length
+  }
+}
+
+function analyzeGenericJson(parsed: unknown): ImportAnalysisResult {
+  const candidates = extractMessageArrays(parsed)
+  let best: { messages: Record<string, unknown>[]; nodes: UCASNode[] } | null = null
+  let largestCount = 0
+
+  for (const messages of candidates) {
+    const nodes = convertGenericMessages(messages)
+    if (nodes.length > largestCount) largestCount = nodes.length
+    if (nodes.length === 0 || nodes.length > MAX_UCAS_NODES) continue
+    if (!best || nodes.length > best.nodes.length) {
+      best = { messages, nodes }
+    }
+  }
+
+  if (!best) {
+    if (largestCount > MAX_UCAS_NODES) {
+      throw new Error(
+        `对话节点数量必须在 1–${MAX_UCAS_NODES} 之间（当前 ${largestCount} 个），请先精简对话后再导入。`
+      )
+    }
+    throw new Error('未在通用对话导出文件中找到有效的对话消息。')
+  }
+
+  const hints = collectGenericPlatformHints(parsed, best.messages)
+  const inferredPlatform = inferPlatformFromText(hints.join('\n'))
+  let detectedPlatform: UCASSourcePlatform | null = null
+  let platformConfidence: PlatformConfidence = 'unknown'
+  let platformReason: string
+  if (inferredPlatform) {
+    detectedPlatform = inferredPlatform
+    platformConfidence = 'inferred'
+    platformReason = `从导出文件字段或模型名称推断生成平台为 ${inferredPlatform}`
+  } else {
+    platformReason = '未在导出文件中发现平台或模型字段，无法推断生成平台，请手动选择'
+  }
+
+  const doc: UCASDocument = {
+    schema_version: UCAS_SCHEMA_VERSION,
+    source_platform: detectedPlatform ?? 'manual',
+    source_url: '',
+    title: truncateRunes(
+      extractGenericTitleCandidate(parsed) || deriveTitle(best.nodes),
+      MAX_TITLE_RUNES
+    ),
+    category: 'doc_report',
+    exported_at: new Date().toISOString(),
+    redaction_confirmed: false,
+    redaction_stats: { secrets_masked: 0, pii_masked: 0 },
+    nodes: best.nodes
+  }
+
+  const detectedArtifacts = scanDetectedArtifacts(doc.nodes)
+  const determined = determineCategory(doc.nodes, detectedArtifacts)
+  doc.category = determined.category
+
+  return {
+    doc,
+    detectedFormat: 'generic_json',
+    detectedFormatLabel: FORMAT_LABELS.generic_json,
+    detectedPlatform,
+    platformConfidence,
+    platformReason,
+    detectedCategory: determined.category,
+    categoryReason: determined.reason,
+    detectedArtifacts,
+    turnCount: doc.nodes.length
+  }
+}
+
+export function analyzeImportFile(input: AnalyzeImportInput): ImportAnalysisResult {
+  const trimmed = (input.content ?? '').trim()
+  if (!trimmed) {
+    throw new Error('输入内容为空：请上传或粘贴有效的对话文件或网页内容。')
+  }
+
+  const { extension, baseName } = splitFileName(input.fileName)
+  const mimeType = (input.mimeType ?? '').toLowerCase()
+
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(trimmed)
+    } catch {
+      throw new Error(
+        'JSON 解析失败：请检查内容是否为合法的 UCAS v1.0、ChatGPT conversations.json 或通用对话导出 JSON。'
+      )
+    }
+
+    if (
+      isRecord(parsed) &&
+      !('mapping' in parsed) &&
+      ('schema_version' in parsed || 'nodes' in parsed)
+    ) {
+      return analyzeUcasJson(parsed)
+    }
+
+    if (isChatGPTExport(parsed)) {
+      const doc = convertChatGPTExport(parsed)
+      const detectedArtifacts = scanDetectedArtifacts(doc.nodes)
+      const determined = determineCategory(doc.nodes, detectedArtifacts)
+      doc.category = determined.category
+      return {
+        doc,
+        detectedFormat: 'chatgpt_json',
+        detectedFormatLabel: FORMAT_LABELS.chatgpt_json,
+        detectedPlatform: 'chatgpt',
+        platformConfidence: 'explicit',
+        platformReason: '检测到 ChatGPT mapping 对话树结构',
+        detectedCategory: determined.category,
+        categoryReason: determined.reason,
+        detectedArtifacts,
+        turnCount: doc.nodes.length
+      }
+    }
+
+    const genericCandidates = extractMessageArrays(parsed)
+    if (genericCandidates.length > 0) {
+      return analyzeGenericJson(parsed)
+    }
+
+    throw new Error(
+      '无法识别的 JSON 格式：仅支持 UCAS v1.0、ChatGPT conversations.json 或包含 messages / chat_messages 的通用对话导出文件。'
+    )
+  }
+
+  if (extension === 'json' || mimeType.includes('json')) {
+    throw new Error('JSON 解析失败：请检查内容是否为合法的 JSON 文件。')
+  }
+
+  const isHtmlFile =
+    extension === 'html' ||
+    extension === 'htm' ||
+    mimeType.includes('text/html') ||
+    trimmed.toLowerCase().startsWith('<!doctype html') ||
+    trimmed.toLowerCase().startsWith('<html')
+
+  if (isHtmlFile && !hasDialogueMarkers(trimmed)) {
+    return analyzeHtmlFile(trimmed, baseName)
+  }
+
+  let dialogueDoc: UCASDocument | null = null
+  let dialogueError: unknown = null
+  try {
+    dialogueDoc = parseMarkdownDialogue(trimmed)
+  } catch (err) {
+    dialogueError = err
+  }
+
+  if (dialogueDoc) {
+    const platformInfo = inferPlatformForMarkdown(trimmed, baseName)
+    dialogueDoc.source_platform = platformInfo.platform ?? 'manual'
+    const detectedArtifacts = scanDetectedArtifacts(dialogueDoc.nodes)
+    const determined = determineCategory(dialogueDoc.nodes, detectedArtifacts)
+    dialogueDoc.category = determined.category
+    return {
+      doc: dialogueDoc,
+      detectedFormat: 'markdown_dialogue',
+      detectedFormatLabel: FORMAT_LABELS.markdown_dialogue,
+      detectedPlatform: platformInfo.platform,
+      platformConfidence: platformInfo.confidence,
+      platformReason: platformInfo.reason,
+      detectedCategory: determined.category,
+      categoryReason: determined.reason,
+      detectedArtifacts,
+      turnCount: dialogueDoc.nodes.length
+    }
+  }
+
+  const dialogueErrorMessage = dialogueError instanceof Error ? dialogueError.message : ''
+  if (!dialogueErrorMessage.includes('未识别到有效的对话轮次')) {
+    if (dialogueError instanceof Error) throw dialogueError
+    throw new Error('Markdown 对话解析失败。')
+  }
+
+  const title = truncateRunes(extractMarkdownDocTitle(trimmed, baseName), MAX_TITLE_RUNES)
+  const nodes: UCASNode[] = [
+    {
+      client_id: 'n1',
+      parent_client_id: null,
+      branch_label: 'main',
+      role: 'assistant',
+      content: trimmed,
+      reasoning: null,
+      model_name: null,
+      artifacts: []
+    }
+  ]
+  const platformInfo = inferPlatformForMarkdown(trimmed, baseName)
+  const detectedArtifacts = scanDetectedArtifacts(nodes)
+  const doc: UCASDocument = {
+    schema_version: UCAS_SCHEMA_VERSION,
+    source_platform: platformInfo.platform ?? 'manual',
+    source_url: '',
+    title,
+    category: 'doc_report',
+    exported_at: new Date().toISOString(),
+    redaction_confirmed: false,
+    redaction_stats: { secrets_masked: 0, pii_masked: 0 },
+    nodes
+  }
+
+  return {
+    doc,
+    detectedFormat: 'markdown_doc',
+    detectedFormatLabel: FORMAT_LABELS.markdown_doc,
+    detectedPlatform: platformInfo.platform,
+    platformConfidence: platformInfo.confidence,
+    platformReason: platformInfo.reason,
+    detectedCategory: 'doc_report',
+    categoryReason: '检测到 Markdown 文稿内容（未含多轮角色分隔），已自动归类为研报与图文',
+    detectedArtifacts,
+    turnCount: 1
+  }
+}
