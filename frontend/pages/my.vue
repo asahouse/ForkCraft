@@ -23,6 +23,7 @@ const apiBase = computed(() => String(config.public.apiBase || '/api'))
 
 const filterVis = ref<'all' | 'public' | 'unlisted' | 'private'>('all')
 const items = ref<MyProject[]>([])
+const stats = ref({ public_count: 0, total_views: 0, total_forks: 0 })
 const loading = ref(false)
 const feedback = ref<{ type: 'ok' | 'error'; text: string } | null>(null)
 
@@ -53,6 +54,7 @@ const visClass: Record<string, string> = {
 async function loadProjects() {
   if (!authUser.value) {
     items.value = []
+    stats.value = { public_count: 0, total_views: 0, total_forks: 0 }
     return
   }
   loading.value = true
@@ -70,6 +72,12 @@ async function loadProjects() {
       return
     }
     items.value = Array.isArray(payload?.data?.items) ? payload.data.items : []
+    const nextStats = payload?.data?.stats
+    stats.value = {
+      public_count: Number(nextStats?.public_count) || 0,
+      total_views: Number(nextStats?.total_views) || 0,
+      total_forks: Number(nextStats?.total_forks) || 0
+    }
   } catch {
     feedback.value = { type: 'error', text: '网络异常，暂无法读取作品列表。' }
   } finally {
@@ -209,7 +217,10 @@ watch(filterVis, () => {
 
 watch(authUser, (val) => {
   if (val) void loadProjects()
-  else items.value = []
+  else {
+    items.value = []
+    stats.value = { public_count: 0, total_views: 0, total_forks: 0 }
+  }
 })
 
 onMounted(async () => {
@@ -245,6 +256,21 @@ onMounted(async () => {
     </div>
 
     <template v-else>
+      <div class="mb-4 grid grid-cols-3 gap-3">
+        <div class="fc-card min-w-0 px-3 py-2.5">
+          <p class="truncate text-[11px] font-semibold text-[#858585]">公开作品</p>
+          <p class="fc-num mt-1 text-lg font-black leading-none text-[#222222]">{{ stats.public_count }}</p>
+        </div>
+        <div class="fc-card min-w-0 px-3 py-2.5">
+          <p class="truncate text-[11px] font-semibold text-[#858585]">累计浏览</p>
+          <p class="fc-num mt-1 text-lg font-black leading-none text-[#222222]">{{ stats.total_views }}</p>
+        </div>
+        <div class="fc-card min-w-0 px-3 py-2.5">
+          <p class="truncate text-[11px] font-semibold text-[#858585]">累计被复刻</p>
+          <p class="fc-num mt-1 text-lg font-black leading-none text-[#222222]">{{ stats.total_forks }}</p>
+        </div>
+      </div>
+
       <div class="mb-4 flex min-w-0 flex-wrap items-center gap-1.5">
         <button
           v-for="tab in [

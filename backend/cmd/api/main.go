@@ -124,6 +124,7 @@ func main() {
 
 	mux.HandleFunc("GET /api/v1/public/explore", publicHandler.Explore)
 	mux.HandleFunc("GET /api/v1/public/projects/{slug}", publicHandler.ProjectDetail)
+	mux.HandleFunc("GET /api/v1/public/creators/{id}", publicHandler.Creator)
 	mux.HandleFunc("GET /api/v1/public/extension/adapters", extensionHandler.Adapters)
 
 	handler := recoverMiddleware(logger)(requestIDMiddleware(accessLogMiddleware(logger)(mux)))

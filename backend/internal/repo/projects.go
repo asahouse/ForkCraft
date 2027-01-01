@@ -226,6 +226,32 @@ type MyProjectItem struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
+type MyProjectStats struct {
+	PublicCount int `json:"public_count"`
+	TotalViews  int `json:"total_views"`
+	TotalForks  int `json:"total_forks"`
+}
+
+func GetOwnerProjectStats(ctx context.Context, pool *db.Pool, ownerID string) (MyProjectStats, error) {
+	raw := pool.Raw()
+	if raw == nil {
+		return MyProjectStats{}, db.ErrNotConfigured
+	}
+	var stats MyProjectStats
+	err := raw.QueryRow(ctx,
+		`SELECT COUNT(*) FILTER (WHERE visibility = 'public'), COALESCE(SUM(view_count), 0), COALESCE(SUM(fork_count), 0)
+		 FROM projects WHERE owner_id = $1::uuid`,
+		ownerID,
+	).Scan(&stats.PublicCount, &stats.TotalViews, &stats.TotalForks)
+	if err != nil {
+		if isInvalidTextRepresentation(err) {
+			return MyProjectStats{}, ErrNotFound
+		}
+		return MyProjectStats{}, err
+	}
+	return stats, nil
+}
+
 func ListProjectsByOwner(ctx context.Context, pool *db.Pool, ownerID, visibility string) ([]MyProjectItem, error) {
 	raw := pool.Raw()
 	if raw == nil {

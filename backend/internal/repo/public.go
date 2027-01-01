@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"forkcraft/backend/internal/db"
 )
@@ -57,6 +58,17 @@ type ExploreResult struct {
 	Page           int            `json:"page"`
 	PageSize       int            `json:"page_size"`
 	CategoryCounts map[string]int `json:"category_counts"`
+}
+
+// CreatorProfile is the public creator profile payload for GET /api/v1/public/creators/{id}.
+type CreatorProfile struct {
+	ID                 string        `json:"id"`
+	Nickname           string        `json:"nickname"`
+	CreatedAt          time.Time     `json:"created_at"`
+	PublicProjectCount int           `json:"public_project_count"`
+	TotalViews         int           `json:"total_views"`
+	TotalForks         int           `json:"total_forks"`
+	Items              []ExploreItem `json:"items"`
 }
 
 // ForkedFromRef points to the public/own parent project a fork was created from.
@@ -191,29 +203,9 @@ func exploreOrderSQL(sortKey string) string {
 	}
 }
 
-// ListExplore returns only approved public projects, ordered by the requested sort.
-func ListExplore(ctx context.Context, pool *db.Pool, filter ExploreFilter) (*ExploreResult, error) {
-	raw := pool.Raw()
-	if raw == nil {
-		return nil, db.ErrNotConfigured
-	}
-
-	page, pageSize := normalizeExplorePagination(filter.Page, filter.PageSize)
-	whereSQL, args := buildExploreWhere(filter)
-	orderSQL := exploreOrderSQL(filter.Sort)
-
-	var total int
-	if err := raw.QueryRow(ctx,
-		`SELECT COUNT(*) FROM projects p WHERE `+whereSQL, args...,
-	).Scan(&total); err != nil {
-		return nil, err
-	}
-
-	limitPlaceholder := "$" + itoa(len(args)+1)
-	offsetPlaceholder := "$" + itoa(len(args)+2)
-	listArgs := append(append([]any{}, args...), pageSize, (page-1)*pageSize)
-
-	listSQL := `SELECT p.id::text, p.slug, p.title, COALESCE(p.summary, ''), p.category,
+// exploreItemSQL selects the ExploreItem columns plus joins shared by the explore
+// listing and the public creator profile; callers append WHERE / ORDER BY clauses.
+const exploreItemSQL = `SELECT p.id::text, p.slug, p.title, COALESCE(p.summary, ''), p.category,
 	       COALESCE(p.tags, '{}'),
 	       COALESCE(p.cover_image_url, ''), p.is_verified, p.view_count, p.fork_count,
 	       COALESCE(pn.model_name, ''), COALESCE(pn.est_cost_cny, 0)::float8,
@@ -253,7 +245,31 @@ func ListExplore(ctx context.Context, pool *db.Pool, filter ExploreFilter) (*Exp
 	       AND n2.role = 'user'
 	     ORDER BY n2.created_at ASC, n2.id ASC
 	     LIMIT 1
-	) un ON TRUE
+	) un ON TRUE`
+
+// ListExplore returns only approved public projects, ordered by the requested sort.
+func ListExplore(ctx context.Context, pool *db.Pool, filter ExploreFilter) (*ExploreResult, error) {
+	raw := pool.Raw()
+	if raw == nil {
+		return nil, db.ErrNotConfigured
+	}
+
+	page, pageSize := normalizeExplorePagination(filter.Page, filter.PageSize)
+	whereSQL, args := buildExploreWhere(filter)
+	orderSQL := exploreOrderSQL(filter.Sort)
+
+	var total int
+	if err := raw.QueryRow(ctx,
+		`SELECT COUNT(*) FROM projects p WHERE `+whereSQL, args...,
+	).Scan(&total); err != nil {
+		return nil, err
+	}
+
+	limitPlaceholder := "$" + itoa(len(args)+1)
+	offsetPlaceholder := "$" + itoa(len(args)+2)
+	listArgs := append(append([]any{}, args...), pageSize, (page-1)*pageSize)
+
+	listSQL := exploreItemSQL + `
 	WHERE ` + whereSQL + `
 	ORDER BY ` + orderSQL + `
 	LIMIT ` + limitPlaceholder + ` OFFSET ` + offsetPlaceholder
@@ -304,6 +320,82 @@ func ListExplore(ctx context.Context, pool *db.Pool, filter ExploreFilter) (*Exp
 		PageSize:       pageSize,
 		CategoryCounts: counts,
 	}, nil
+}
+
+// GetPublicCreator loads a creator's public profile and their approved public projects.
+// The user query never selects email or password_hash.
+func GetPublicCreator(ctx context.Context, pool *db.Pool, creatorID string) (*CreatorProfile, error) {
+	raw := pool.Raw()
+	if raw == nil {
+		return nil, db.ErrNotConfigured
+	}
+
+	var profile CreatorProfile
+	err := raw.QueryRow(ctx,
+		`SELECT id::text, nickname, created_at FROM users WHERE id = $1::uuid`,
+		creatorID,
+	).Scan(&profile.ID, &profile.Nickname, &profile.CreatedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || isInvalidUUIDError(err) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+
+	rows, err := raw.Query(ctx,
+		exploreItemSQL+`
+		WHERE p.owner_id = $1::uuid
+		  AND p.visibility = 'public'
+		  AND p.audit_status = 'approved'
+		ORDER BY p.updated_at DESC, p.id DESC`,
+		creatorID,
+	)
+	if err != nil {
+		if isInvalidUUIDError(err) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]ExploreItem, 0, 12)
+	for rows.Next() {
+		var (
+			item       ExploreItem
+			excerptRaw string
+		)
+		if err := rows.Scan(
+			&item.ID, &item.Slug, &item.Title, &item.Summary, &item.Category, &item.Tags,
+			&item.CoverImageURL, &item.IsVerified, &item.ViewCount, &item.ForkCount,
+			&item.PrimaryModel, &item.PrimaryCostCNY,
+			&item.HasHTML, &item.HasDoc, &item.HasCompare,
+			&excerptRaw, &item.Models,
+		); err != nil {
+			return nil, err
+		}
+		item.Excerpt = buildExcerpt(excerptRaw)
+		if item.Models == nil {
+			item.Models = []string{}
+		}
+		if item.Tags == nil {
+			item.Tags = []string{}
+		}
+		profile.PublicProjectCount++
+		profile.TotalViews += item.ViewCount
+		profile.TotalForks += item.ForkCount
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	profile.Items = items
+
+	return &profile, nil
+}
+
+func isInvalidUUIDError(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "22P02"
 }
 
 func loadExploreCategoryCounts(ctx context.Context, q queryer) (map[string]int, error) {

@@ -56,9 +56,15 @@ func (h *ProjectsHandler) List(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, reqID, err)
 		return
 	}
+	stats, err := repo.GetOwnerProjectStats(r.Context(), h.pool, ownerID)
+	if err != nil {
+		writeStoreError(w, reqID, err)
+		return
+	}
 	httpx.WriteJSON(w, http.StatusOK, reqID, map[string]any{
 		"items": items,
 		"total": len(items),
+		"stats": stats,
 	})
 }
 

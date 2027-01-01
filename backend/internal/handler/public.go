@@ -38,6 +38,16 @@ func (s poolPublicStore) GetProjectBySlug(ctx context.Context, slug string) (*re
 	return repo.GetProjectBySlug(ctx, s.pool, slug)
 }
 
+func (s poolPublicStore) GetPublicCreator(ctx context.Context, creatorID string) (*repo.CreatorProfile, error) {
+	return repo.GetPublicCreator(ctx, s.pool, creatorID)
+}
+
+// creatorPublicStore is satisfied by poolPublicStore; keeping it separate avoids
+// widening PublicStore for store fakes that only exercise explore/project detail.
+type creatorPublicStore interface {
+	GetPublicCreator(ctx context.Context, creatorID string) (*repo.CreatorProfile, error)
+}
+
 type PublicHandler struct {
 	store   PublicStore
 	cfg     config.Config
@@ -169,6 +179,34 @@ func (h *PublicHandler) ProjectDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteJSON(w, http.StatusOK, reqID, h.buildProjectResponse(detail, isOwner))
+}
+
+// Creator handles GET /api/v1/public/creators/{id}.
+func (h *PublicHandler) Creator(w http.ResponseWriter, r *http.Request) {
+	reqID := httpx.RequestIDFromContext(r.Context())
+	creatorID := strings.TrimSpace(r.PathValue("id"))
+	if !isUUID(creatorID) {
+		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, reqID)
+		return
+	}
+
+	store, ok := h.store.(creatorPublicStore)
+	if !ok {
+		httpx.WriteError(w, http.StatusInternalServerError, httpx.CodeInternal, reqID)
+		return
+	}
+
+	profile, err := store.GetPublicCreator(r.Context(), creatorID)
+	if err != nil {
+		writeStoreError(w, reqID, err)
+		return
+	}
+	if profile == nil {
+		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, reqID)
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, reqID, profile)
 }
 
 func (h *PublicHandler) isOwner(r *http.Request, ownerID string) bool {

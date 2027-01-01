@@ -81,6 +81,9 @@ const todayLabel = computed(() => {
   const d = String(now.getDate()).padStart(2, '0')
   return `${y}-${m}-${d}`
 })
+const provenanceLine = computed(
+  () => `生成于 ${todayLabel.value} · ${exportModels.value.length} 路模型并排对比`
+)
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
@@ -536,6 +539,11 @@ function drawVerticalCard(ctx: CanvasRenderingContext2D) {
     ctx.font = `500 15px ${SANS_FONT}`
     ctx.fillText(fitText(ctx, props.shareUrl, leftMax), margin, 1318)
   }
+
+  // 生成时间与对比路数溯源
+  ctx.fillStyle = COLORS.inkMuted
+  ctx.font = `500 15px ${SANS_FONT}`
+  ctx.fillText(fitText(ctx, provenanceLine.value, contentW), margin, 1352)
   ctx.restore()
 }
 
@@ -601,7 +609,7 @@ function drawHorizontalCard(ctx: CanvasRenderingContext2D) {
 
   // 页脚二维码与链接
   const qrSize = 172
-  const qrY = H - margin - qrSize - 58
+  const qrY = H - margin - qrSize - 88
   drawQRPlaceholder(ctx, margin, qrY, qrSize)
   ctx.save()
   ctx.textAlign = 'left'
@@ -614,6 +622,10 @@ function drawHorizontalCard(ctx: CanvasRenderingContext2D) {
     ctx.font = `500 14px ${SANS_FONT}`
     ctx.fillText(fitText(ctx, props.shareUrl, leftW), margin, qrY + qrSize + 34)
   }
+  // 生成时间与对比路数溯源
+  ctx.fillStyle = COLORS.inkMuted
+  ctx.font = `500 14px ${SANS_FONT}`
+  ctx.fillText(fitText(ctx, provenanceLine.value, leftW), margin, qrY + qrSize + 58)
   ctx.restore()
 
   // 右侧模型卡片
