@@ -468,17 +468,17 @@ onMounted(async () => {
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <button type="button" class="fc-btn fc-btn-sm" @click="battleOpen = true">
+        <button type="button" class="fc-btn fc-btn-secondary fc-btn-sm" @click="battleOpen = true">
           导出战报
         </button>
-        <button type="button" class="fc-btn fc-btn-sm" :disabled="judging || replay.isStreaming.value" @click="handleJudge">
+        <button type="button" class="fc-btn fc-btn-secondary fc-btn-sm" :disabled="judging || replay.isStreaming.value" @click="handleJudge">
           {{ judging ? '评分中…' : 'AI 5 维评分' }}
         </button>
-        <button type="button" class="fc-btn fc-btn-sm" :disabled="replay.isStreaming.value" @click="handleCompress">
+        <button type="button" class="fc-btn fc-btn-secondary fc-btn-sm" :disabled="replay.isStreaming.value" @click="handleCompress">
           一键压缩为单轮
         </button>
-        <NuxtLink to="/settings" class="fc-btn fc-btn-sm">配置我的 API Key</NuxtLink>
-        <NuxtLink to="/" class="fc-btn fc-btn-sm">返回发现页</NuxtLink>
+        <NuxtLink to="/settings" class="fc-btn fc-btn-secondary fc-btn-sm">配置我的 API Key</NuxtLink>
+        <NuxtLink to="/" class="fc-btn fc-btn-secondary fc-btn-sm">返回发现页</NuxtLink>
       </div>
     </div>
 
@@ -502,7 +502,7 @@ onMounted(async () => {
         :disabled="replay.isStreaming.value"
       />
 
-      <main class="min-w-0 space-y-4">
+      <div class="min-w-0 space-y-4">
         <section class="fc-card p-4">
           <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-2">
@@ -621,7 +621,7 @@ onMounted(async () => {
             <strong class="text-[#222222]">改进建议：</strong>{{ judgeResult.prompt_diagnosis.suggested_prompt_diff }}
           </div>
         </section>
-      </main>
+      </div>
     </div>
 
     <OptimizeDrawer

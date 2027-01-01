@@ -73,11 +73,13 @@ const sortOptions: { key: SortKey; label: string }[] = [
 ]
 
 const hotTags: { label: string; keyword: string }[] = [
-  { label: '#3D网页', keyword: '3D' },
-  { label: '#数据大屏', keyword: '大屏' },
+  { label: '#单文件HTML', keyword: '单文件HTML' },
+  { label: '#效率工具', keyword: '效率工具' },
+  { label: '#商业研报', keyword: '商业研报' },
   { label: '#小游戏', keyword: '小游戏' },
-  { label: '#商业研报', keyword: '研报' },
-  { label: '#效率工具', keyword: '看板' }
+  { label: '#开发工具', keyword: '开发工具' },
+  { label: '#安全合规', keyword: '安全合规' },
+  { label: '#出海增长', keyword: '出海增长' }
 ]
 
 const categoryRailIcons: Record<string, string[]> = {

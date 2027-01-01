@@ -7,6 +7,18 @@ import type { ByokPresetId } from '~/composables/useByok'
 const config = useRuntimeConfig()
 const { authUser, openAuthModal } = useAuthModal()
 
+const reasonLabel: Record<string, string> = {
+  signup_bonus: '注册赠送',
+  redeem_code: '卡密兑换',
+  replay_charge: '模型重放扣费',
+  replay_refund: '超时退还',
+  optimize_charge: '提示词优化扣费'
+}
+
+function formatReason(reason: string): string {
+  return reasonLabel[reason] || reason
+}
+
 useHead({ title: '账号、密钥与余额 — ForkCraft 复刻工坊' })
 const byok = useByok()
 
@@ -157,7 +169,7 @@ onMounted(() => {
 
         <div class="mt-4">
           <p class="mb-2 text-xs font-semibold text-[#606060]">快捷预设</p>
-          <div class="flex flex-wrap gap-2">
+          <div class="grid grid-cols-2 gap-2">
             <button
               v-for="preset in byok.presets"
               :key="preset.id"
@@ -220,7 +232,7 @@ onMounted(() => {
 
         <div class="mt-4 flex items-center gap-2">
           <button type="button" class="fc-btn fc-btn-primary" @click="saveByok">保存到当前浏览器</button>
-          <button type="button" class="fc-btn" @click="clearByok">清除</button>
+          <button type="button" class="fc-btn fc-btn-secondary hover:!border-[#FECACA] hover:!bg-[#FEF2F2] hover:!text-[#DC2626]" @click="clearByok">清除</button>
         </div>
       </section>
 
@@ -273,7 +285,7 @@ onMounted(() => {
             </thead>
             <tbody>
               <tr v-for="(item, idx) in ledgerItems" :key="idx" class="border-b border-[#F0F0F0]">
-                <td class="py-1.5 text-[#222222]">{{ item.reason }}</td>
+                <td class="py-1.5 text-[#222222]">{{ formatReason(item.reason) }}</td>
                 <td class="fc-num py-1.5 font-bold" :class="item.delta >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'">
                   {{ item.delta >= 0 ? '+' : '' }}{{ item.delta }}
                 </td>

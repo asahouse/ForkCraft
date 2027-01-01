@@ -279,8 +279,16 @@ onMounted(async () => {
       </div>
 
       <div v-else-if="items.length === 0" class="fc-card p-8 text-center">
-        <p class="text-sm text-[#606060]">当前筛选下还没有作品</p>
-        <NuxtLink to="/import" class="fc-btn fc-btn-primary mt-3 px-4 py-1.5 text-xs">去上传第一份作品</NuxtLink>
+        <template v-if="filterVis === 'all'">
+          <p class="text-sm text-[#606060]">还没有上传作品</p>
+          <NuxtLink to="/import" class="fc-btn fc-btn-primary mt-3 px-4 py-1.5 text-xs">去上传第一份作品</NuxtLink>
+        </template>
+        <template v-else>
+          <p class="text-sm text-[#606060]">当前筛选下暂无作品</p>
+          <button type="button" class="fc-btn fc-btn-secondary mt-3 px-4 py-1.5 text-xs" @click="filterVis = 'all'">
+            查看全部作品
+          </button>
+        </template>
       </div>
 
       <div v-else class="space-y-2.5">

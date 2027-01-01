@@ -728,14 +728,14 @@ const modelDisclosures = computed<ModelAttribution[]>(() => {
     return p.model_attributions.map((item) => ({
       model_name: item.model_name,
       provider: item.provider || '已备案上游模型渠道',
-      filing_no: item.filing_no || '备案号以模型提供方公示为准'
+      filing_no: item.filing_no || '由上游模型服务商依法合规提供'
     }))
   }
   if (p.model_filings?.length) {
     return p.model_filings.map((item) => ({
       model_name: item.model_name,
       provider: '已备案上游模型渠道',
-      filing_no: item.model_filing_no || '备案号以模型提供方公示为准'
+      filing_no: item.model_filing_no || '由上游模型服务商依法合规提供'
     }))
   }
   const seen = new Map<string, ModelAttribution>()
@@ -744,7 +744,7 @@ const modelDisclosures = computed<ModelAttribution[]>(() => {
     seen.set(node.model_name, {
       model_name: node.model_name,
       provider: node.model_provider || '已备案上游模型渠道',
-      filing_no: node.model_filing_no || '备案号以模型提供方公示为准'
+      filing_no: node.model_filing_no || '由上游模型服务商依法合规提供'
     })
   }
   return Array.from(seen.values())
@@ -1165,7 +1165,7 @@ useSeoMeta({
                       {{ node.role === 'user' ? '我' : node.role === 'assistant' ? '模型回复' : 'System Prompt' }}
                     </span>
                     <span v-if="node.branch_label" class="text-[11px] text-[#858585]">
-                      {{ node.branch_label.includes('对话分支') ? node.branch_label : `${node.branch_label}对话分支` }}
+                      {{ node.branch_label.includes('对话分支') ? node.branch_label : `${node.branch_label} 对话分支` }}
                     </span>
                   </div>
                   <div class="flex items-center gap-1.5">
@@ -1361,7 +1361,7 @@ useSeoMeta({
                     <p class="mt-0.5 text-[11px] text-[#606060]">{{ item.provider || '已备案上游模型渠道' }}</p>
                     <p class="mt-1.5">
                       <span class="fc-badge inline-block whitespace-normal border border-[#D8E8DC] bg-[#F0FAF3] text-left text-[10.5px] font-semibold leading-snug text-[#166534]">
-                        备案号：{{ item.filing_no || '备案号以模型提供方公示为准' }}
+                        备案号：{{ item.filing_no || '由上游模型服务商依法合规提供' }}
                       </span>
                     </p>
                   </div>
