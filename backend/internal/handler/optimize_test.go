@@ -11,9 +11,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"forkcraft/backend/internal/auth"
+	"forkcraft/backend/internal/billing"
 	"forkcraft/backend/internal/config"
 	"forkcraft/backend/internal/httpx"
 	"forkcraft/backend/internal/optimizer"
@@ -702,4 +705,335 @@ func TestOptimizeJudgeValidationAndUpstreamFailure(t *testing.T) {
 			t.Errorf("response or log leaked BYOK key")
 		}
 	})
+}
+
+func TestOptimizeCompressCreditsHoldsAndSettles(t *testing.T) {
+	key := "sk-" + "optimize-bill-" + "0123456789abcdef"
+	upstream := newMockOptimizerUpstream(t, key, "```json\n"+compressResultJSON()+"\n```", http.StatusOK, "")
+	t.Setenv("SILICONFLOW_BASE_URL", upstream.server.URL+"/v1")
+	t.Setenv("SILICONFLOW_API_KEY", key)
+
+	store := newOptimizeStubStore()
+	fb := newFakeBillingStore()
+	fb.seed(optimizeTestUserID, 100)
+	h := newOptimizeTestHandler(t, store, nil).
+		WithBilling(billing.NewLedgerWithStore(fb), billing.NewRunLocker(""))
+
+	body := fmt.Sprintf(`{"target_node_id":%q,"mode":"credits"}`, optimizeTestTargetID)
+	req := newOptimizeRequest(http.MethodPost, "/api/v1/projects/"+optimizeTestProjectID+"/optimize/compress", body, "")
+	rec := httptest.NewRecorder()
+	h.Compress(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	if bal := fb.balance(optimizeTestUserID); bal != 99 {
+		t.Errorf("balance = %d, want 99 (hold 2, actual 1)", bal)
+	}
+	entries := fb.ledgerEntries()
+	if len(entries) != 2 {
+		t.Fatalf("entries = %d, want 2: %+v", len(entries), entries)
+	}
+	if entries[0].Reason != billing.ReasonOptimizeHold || entries[0].Delta != -2 {
+		t.Errorf("hold entry = %+v, want optimize_hold -2", entries[0])
+	}
+	if entries[1].Reason != billing.ReasonOptimizeSettle || entries[1].Delta != 1 {
+		t.Errorf("settle entry = %+v, want optimize_settle +1", entries[1])
+	}
+}
+
+func TestOptimizeCompressCreditsRefundsOnUpstreamFailure(t *testing.T) {
+	key := "sk-" + "optimize-billfail-" + "0123456789abcdef"
+	upstream := newMockOptimizerUpstream(t, key, "", http.StatusInternalServerError, `{"error":"boom"}`)
+	t.Setenv("SILICONFLOW_BASE_URL", upstream.server.URL+"/v1")
+	t.Setenv("SILICONFLOW_API_KEY", key)
+
+	store := newOptimizeStubStore()
+	fb := newFakeBillingStore()
+	fb.seed(optimizeTestUserID, 100)
+	h := newOptimizeTestHandler(t, store, nil).
+		WithBilling(billing.NewLedgerWithStore(fb), billing.NewRunLocker(""))
+
+	body := fmt.Sprintf(`{"target_node_id":%q,"mode":"credits"}`, optimizeTestTargetID)
+	req := newOptimizeRequest(http.MethodPost, "/api/v1/projects/"+optimizeTestProjectID+"/optimize/compress", body, "")
+	rec := httptest.NewRecorder()
+	h.Compress(rec, req)
+
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502, body=%s", rec.Code, rec.Body.String())
+	}
+	if bal := fb.balance(optimizeTestUserID); bal != 100 {
+		t.Errorf("balance = %d, want full refund to 100", bal)
+	}
+	entries := fb.ledgerEntries()
+	if len(entries) != 2 || entries[0].Delta != -2 || entries[1].Delta != 2 {
+		t.Fatalf("entries = %+v, want hold -2 then refund +2", entries)
+	}
+}
+
+func TestOptimizeCompressCreditsInsufficientBalance402(t *testing.T) {
+	key := "sk-" + "optimize-poor-" + "0123456789abcdef"
+	upstream := newMockOptimizerUpstream(t, key, compressResultJSON(), http.StatusOK, "")
+	t.Setenv("SILICONFLOW_BASE_URL", upstream.server.URL+"/v1")
+	t.Setenv("SILICONFLOW_API_KEY", key)
+
+	store := newOptimizeStubStore()
+	fb := newFakeBillingStore()
+	fb.seed(optimizeTestUserID, 1)
+	h := newOptimizeTestHandler(t, store, nil).
+		WithBilling(billing.NewLedgerWithStore(fb), billing.NewRunLocker(""))
+
+	body := fmt.Sprintf(`{"target_node_id":%q,"mode":"credits"}`, optimizeTestTargetID)
+	req := newOptimizeRequest(http.MethodPost, "/api/v1/projects/"+optimizeTestProjectID+"/optimize/compress", body, "")
+	rec := httptest.NewRecorder()
+	h.Compress(rec, req)
+
+	assertInsufficientCreditsEnvelope(t, rec)
+	upstream.mu.Lock()
+	reqCount := upstream.requests
+	upstream.mu.Unlock()
+	if reqCount != 0 {
+		t.Errorf("upstream requests = %d, want 0 on insufficient balance", reqCount)
+	}
+	if entries := fb.ledgerEntries(); len(entries) != 0 {
+		t.Errorf("insufficient hold must not append entries: %+v", entries)
+	}
+	if bal := fb.balance(optimizeTestUserID); bal != 1 {
+		t.Errorf("balance = %d, want untouched 1", bal)
+	}
+}
+
+func TestOptimizeCompressBYOKNeverDeductsCredits(t *testing.T) {
+	key := "sk-" + "optimize-byoknobill-" + "0123456789abcdef"
+	upstream := newMockOptimizerUpstream(t, key, compressResultJSON(), http.StatusOK, "")
+
+	store := newOptimizeStubStore()
+	fb := newFakeBillingStore()
+	fb.seed(optimizeTestUserID, 0)
+	h := newOptimizeTestHandler(t, store, nil).
+		WithBilling(billing.NewLedgerWithStore(fb), billing.NewRunLocker(""))
+
+	byokHeader := encodeOptimizeBYOKHeader(t, map[string]any{
+		"base_url": upstream.server.URL + "/v1",
+		"api_key":  key,
+	})
+	body := fmt.Sprintf(`{"target_node_id":%q,"mode":"byok","model_name":"m"}`, optimizeTestTargetID)
+	req := newOptimizeRequest(http.MethodPost, "/api/v1/projects/"+optimizeTestProjectID+"/optimize/compress", body, byokHeader)
+	rec := httptest.NewRecorder()
+	h.Compress(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	if calls := fb.txCallCount(); calls != 0 {
+		t.Errorf("billing transactions = %d, want 0 for byok", calls)
+	}
+	if bal := fb.balance(optimizeTestUserID); bal != 0 {
+		t.Errorf("balance = %d, want untouched 0", bal)
+	}
+}
+
+func TestOptimizeJudgeCreditsHoldsAndSettles(t *testing.T) {
+	key := "sk-" + "optimize-judgebill-" + "0123456789abcdef"
+	upstream := newMockOptimizerUpstream(t, key, "```json\n"+judgeResultJSON()+"\n```", http.StatusOK, "")
+	t.Setenv("SILICONFLOW_BASE_URL", upstream.server.URL+"/v1")
+	t.Setenv("SILICONFLOW_API_KEY", key)
+
+	store := newOptimizeStubStore()
+	fb := newFakeBillingStore()
+	fb.seed(optimizeTestUserID, 100)
+	h := newOptimizeTestHandler(t, store, nil).
+		WithBilling(billing.NewLedgerWithStore(fb), billing.NewRunLocker(""))
+
+	body := fmt.Sprintf(`{"candidate_node_ids":[%q,%q],"mode":"credits"}`, optimizeTestNodeA, optimizeTestNodeB)
+	req := newOptimizeRequest(http.MethodPost, "/api/v1/projects/"+optimizeTestProjectID+"/optimize/judge", body, "")
+	rec := httptest.NewRecorder()
+	h.Judge(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	if bal := fb.balance(optimizeTestUserID); bal != 99 {
+		t.Errorf("balance = %d, want 99 (hold 2, actual 1)", bal)
+	}
+	entries := fb.ledgerEntries()
+	if len(entries) != 2 ||
+		entries[0].Reason != billing.ReasonOptimizeHold || entries[0].Delta != -2 ||
+		entries[1].Reason != billing.ReasonOptimizeSettle || entries[1].Delta != 1 {
+		t.Fatalf("entries = %+v, want optimize_hold -2 then optimize_settle +1", entries)
+	}
+	if len(store.savedScores()) != 2 {
+		t.Errorf("saved scores = %d, want 2", len(store.savedScores()))
+	}
+}
+
+func TestOptimizeJudgeCreditsRefundsOnUpstreamFailure(t *testing.T) {
+	key := "sk-" + "optimize-judgebillfail-" + "0123456789abcdef"
+	upstream := newMockOptimizerUpstream(t, key, `{"model_rankings":[]}`, http.StatusOK, "")
+	t.Setenv("SILICONFLOW_BASE_URL", upstream.server.URL+"/v1")
+	t.Setenv("SILICONFLOW_API_KEY", key)
+
+	store := newOptimizeStubStore()
+	fb := newFakeBillingStore()
+	fb.seed(optimizeTestUserID, 100)
+	h := newOptimizeTestHandler(t, store, nil).
+		WithBilling(billing.NewLedgerWithStore(fb), billing.NewRunLocker(""))
+
+	body := fmt.Sprintf(`{"candidate_node_ids":[%q,%q],"mode":"credits"}`, optimizeTestNodeA, optimizeTestNodeB)
+	req := newOptimizeRequest(http.MethodPost, "/api/v1/projects/"+optimizeTestProjectID+"/optimize/judge", body, "")
+	rec := httptest.NewRecorder()
+	h.Judge(rec, req)
+
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502, body=%s", rec.Code, rec.Body.String())
+	}
+	if bal := fb.balance(optimizeTestUserID); bal != 100 {
+		t.Errorf("balance = %d, want full refund to 100", bal)
+	}
+	entries := fb.ledgerEntries()
+	if len(entries) != 2 || entries[0].Delta != -2 || entries[1].Delta != 2 {
+		t.Fatalf("entries = %+v, want hold -2 then refund +2", entries)
+	}
+}
+
+func TestOptimizeJudgeCreditsInsufficientBalance402(t *testing.T) {
+	key := "sk-" + "optimize-judgepoor-" + "0123456789abcdef"
+	upstream := newMockOptimizerUpstream(t, key, judgeResultJSON(), http.StatusOK, "")
+	t.Setenv("SILICONFLOW_BASE_URL", upstream.server.URL+"/v1")
+	t.Setenv("SILICONFLOW_API_KEY", key)
+
+	store := newOptimizeStubStore()
+	fb := newFakeBillingStore()
+	fb.seed(optimizeTestUserID, 1)
+	h := newOptimizeTestHandler(t, store, nil).
+		WithBilling(billing.NewLedgerWithStore(fb), billing.NewRunLocker(""))
+
+	body := fmt.Sprintf(`{"candidate_node_ids":[%q,%q],"mode":"credits"}`, optimizeTestNodeA, optimizeTestNodeB)
+	req := newOptimizeRequest(http.MethodPost, "/api/v1/projects/"+optimizeTestProjectID+"/optimize/judge", body, "")
+	rec := httptest.NewRecorder()
+	h.Judge(rec, req)
+
+	assertInsufficientCreditsEnvelope(t, rec)
+	upstream.mu.Lock()
+	reqCount := upstream.requests
+	upstream.mu.Unlock()
+	if reqCount != 0 {
+		t.Errorf("upstream requests = %d, want 0 on insufficient balance", reqCount)
+	}
+	if bal := fb.balance(optimizeTestUserID); bal != 1 {
+		t.Errorf("balance = %d, want untouched 1", bal)
+	}
+}
+
+func TestOptimizeJudgeBYOKNeverDeductsCredits(t *testing.T) {
+	key := "sk-" + "optimize-judgebyoknobill-" + "0123456789abcdef"
+	upstream := newMockOptimizerUpstream(t, key, "```json\n"+judgeResultJSON()+"\n```", http.StatusOK, "")
+
+	store := newOptimizeStubStore()
+	fb := newFakeBillingStore()
+	fb.seed(optimizeTestUserID, 0)
+	h := newOptimizeTestHandler(t, store, nil).
+		WithBilling(billing.NewLedgerWithStore(fb), billing.NewRunLocker(""))
+
+	byokHeader := encodeOptimizeBYOKHeader(t, map[string]any{
+		"base_url": upstream.server.URL + "/v1",
+		"api_key":  key,
+	})
+	body := fmt.Sprintf(`{"candidate_node_ids":[%q,%q],"mode":"byok","model_name":"judge-model"}`,
+		optimizeTestNodeA, optimizeTestNodeB)
+	req := newOptimizeRequest(http.MethodPost, "/api/v1/projects/"+optimizeTestProjectID+"/optimize/judge", body, byokHeader)
+	rec := httptest.NewRecorder()
+	h.Judge(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	if calls := fb.txCallCount(); calls != 0 {
+		t.Errorf("billing transactions = %d, want 0 for byok", calls)
+	}
+	if bal := fb.balance(optimizeTestUserID); bal != 0 {
+		t.Errorf("balance = %d, want untouched 0", bal)
+	}
+}
+
+func TestOptimizeConcurrentSecondRequest429AndCleanRelease(t *testing.T) {
+	key := "sk-" + "optimize-lock-" + "0123456789abcdef"
+	started := make(chan struct{})
+	finish := make(chan struct{})
+	var reqCount atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if reqCount.Add(1) == 1 {
+			close(started)
+			<-finish
+		}
+		w.Header().Set("Content-Type", "application/json")
+		resp := map[string]any{
+			"choices": []map[string]any{
+				{"message": map[string]any{"role": "assistant", "content": compressResultJSON()}},
+			},
+			"usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 5},
+		}
+		if err := json.NewEncoder(w).Encode(resp); err != nil {
+			t.Errorf("encode upstream response: %v", err)
+		}
+	}))
+	defer upstream.Close()
+	t.Setenv("SILICONFLOW_BASE_URL", upstream.URL+"/v1")
+	t.Setenv("SILICONFLOW_API_KEY", key)
+
+	store := newOptimizeStubStore()
+	fb := newFakeBillingStore()
+	fb.seed(optimizeTestUserID, 100)
+	h := newOptimizeTestHandler(t, store, nil).
+		WithBilling(billing.NewLedgerWithStore(fb), billing.NewRunLocker(""))
+
+	compressBody := fmt.Sprintf(`{"target_node_id":%q,"mode":"credits"}`, optimizeTestTargetID)
+	firstDone := make(chan struct{})
+	rec1 := httptest.NewRecorder()
+	go func() {
+		defer close(firstDone)
+		req := newOptimizeRequest(http.MethodPost, "/api/v1/projects/"+optimizeTestProjectID+"/optimize/compress", compressBody, "")
+		h.Compress(rec1, req)
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("first compress did not reach upstream")
+	}
+
+	rec2 := httptest.NewRecorder()
+	req2 := newOptimizeRequest(http.MethodPost, "/api/v1/projects/"+optimizeTestProjectID+"/optimize/compress", compressBody, "")
+	h.Compress(rec2, req2)
+	assertRateLimitedEnvelope(t, rec2)
+
+	judgeBody := fmt.Sprintf(`{"candidate_node_ids":[%q,%q],"mode":"credits"}`, optimizeTestNodeA, optimizeTestNodeB)
+	recJudge := httptest.NewRecorder()
+	reqJudge := newOptimizeRequest(http.MethodPost, "/api/v1/projects/"+optimizeTestProjectID+"/optimize/judge", judgeBody, "")
+	h.Judge(recJudge, reqJudge)
+	assertRateLimitedEnvelope(t, recJudge)
+
+	if bal := fb.balance(optimizeTestUserID); bal != 98 {
+		t.Errorf("balance = %d, want 98 (only first run's hold of 2)", bal)
+	}
+
+	close(finish)
+	select {
+	case <-firstDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("first compress did not finish")
+	}
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("first compress status = %d, want 200, body=%s", rec1.Code, rec1.Body.String())
+	}
+	if bal := fb.balance(optimizeTestUserID); bal != 99 {
+		t.Errorf("balance = %d, want 99 after first run settles", bal)
+	}
+
+	rec3 := httptest.NewRecorder()
+	req3 := newOptimizeRequest(http.MethodPost, "/api/v1/projects/"+optimizeTestProjectID+"/optimize/compress", compressBody, "")
+	h.Compress(rec3, req3)
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("post-release status = %d, want 200 (lock must be released), body=%s", rec3.Code, rec3.Body.String())
+	}
 }

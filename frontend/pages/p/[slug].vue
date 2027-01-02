@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { extractMarkdownHeadings } from '~/utils/markdown'
 import { formatModelDisplayName } from '~/utils/models'
+import { extractEvalScorecards } from '~/utils/evalScores'
 
 interface PublicProjectNode {
   id: string
@@ -19,6 +20,7 @@ interface PublicProjectNode {
   ttft_ms?: number
   latency_ms?: number
   artifact_id?: string
+  eval_scores?: Record<string, unknown> | null
   created_at?: string
 }
 
@@ -398,6 +400,8 @@ const timelineNodes = computed<PublicProjectNode[]>(() => {
 })
 
 const allArtifacts = computed<PublicArtifact[]>(() => project.value?.artifacts || [])
+
+const persistedEvalScores = computed(() => extractEvalScorecards(timelineNodes.value))
 
 function isPlayableArtifact(artifact: PublicArtifact): boolean {
   const type = (artifact.artifact_type || '').toLowerCase()
@@ -783,6 +787,8 @@ const visibility = ref<Visibility>('private')
 const savingVisibility = ref(false)
 const visibilityMessage = ref('')
 const visibilityTone = ref<'success' | 'error' | ''>('')
+const needsRedactionFix = ref(false)
+const redacting = ref(false)
 
 watch(
   () => project.value?.id,
@@ -791,6 +797,7 @@ watch(
     visibility.value = raw === 'public' || raw === 'unlisted' ? raw : 'private'
     visibilityMessage.value = ''
     visibilityTone.value = ''
+    needsRedactionFix.value = false
   },
   { immediate: true }
 )
@@ -809,6 +816,7 @@ async function patchVisibility(next: Visibility, selectEl: HTMLSelectElement | n
   savingVisibility.value = true
   visibilityMessage.value = ''
   visibilityTone.value = ''
+  needsRedactionFix.value = false
 
   const resetSelect = () => {
     visibility.value = prev
@@ -863,6 +871,7 @@ async function patchVisibility(next: Visibility, selectEl: HTMLSelectElement | n
 
     if (code === 40002) {
       resetSelect()
+      needsRedactionFix.value = true
       const rawCategories = (body?.data as { categories?: unknown } | undefined)?.categories
       const categoryText = Array.isArray(rawCategories)
         ? rawCategories.filter((item): item is string => typeof item === 'string').join('、')
@@ -890,6 +899,42 @@ async function patchVisibility(next: Visibility, selectEl: HTMLSelectElement | n
     visibilityTone.value = 'error'
   } finally {
     savingVisibility.value = false
+  }
+}
+
+async function redactAndRepublish() {
+  const p = project.value
+  if (!p || redacting.value || savingVisibility.value) return
+  redacting.value = true
+  try {
+    const response = await fetch(`${apiBase.value}/v1/projects/${encodeURIComponent(p.id)}/redact`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { Accept: 'application/json' }
+    })
+    const body = (await response.json().catch(() => null)) as ApiEnvelope<{ redacted_count?: number }> | null
+    if (response.status === 401 || body?.code === 40101) {
+      visibilityMessage.value = '请先登录后再执行脱敏。'
+      visibilityTone.value = 'error'
+      openAuthModal()
+      return
+    }
+    if (response.ok && body?.code === 0) {
+      needsRedactionFix.value = false
+      const count = Number(body.data?.redacted_count) || 0
+      await patchVisibility('public', null)
+      if (visibilityTone.value === 'success') {
+        visibilityMessage.value = `已自动脱敏 ${count} 处敏感信息。${visibilityMessage.value}`
+      }
+      return
+    }
+    visibilityMessage.value = body?.message || '脱敏失败，请稍后重试。'
+    visibilityTone.value = 'error'
+  } catch {
+    visibilityMessage.value = '网络异常，脱敏失败，请稍后重试。'
+    visibilityTone.value = 'error'
+  } finally {
+    redacting.value = false
   }
 }
 
@@ -1031,8 +1076,9 @@ async function copyEmbedCode() {
   }
 }
 
-async function handleFork() {
+async function handleFork(fromNodeId?: string) {
   if (forking.value) return
+  const forkFrom = typeof fromNodeId === 'string' && UUID_RE.test(fromNodeId) ? fromNodeId : ''
   const p = project.value
   if (usingDemoFallback.value || !p || !UUID_RE.test(p.id || '')) {
     await navigateTo('/studio/demo')
@@ -1042,7 +1088,7 @@ async function handleFork() {
     openAuthModal({
       reason: '登录后将自动复刻该作品到你的空间，并进入对比实验室换模型测试。',
       onSuccess: () => {
-        void handleFork()
+        void handleFork(forkFrom)
       }
     })
     return
@@ -1054,7 +1100,10 @@ async function handleFork() {
     const response = await fetch(`${base}/v1/projects/${encodeURIComponent(p.id)}/fork`, {
       method: 'POST',
       credentials: 'include',
-      headers: { Accept: 'application/json' }
+      headers: forkFrom
+        ? { Accept: 'application/json', 'Content-Type': 'application/json' }
+        : { Accept: 'application/json' },
+      body: forkFrom ? JSON.stringify({ from_node_id: forkFrom }) : undefined
     })
     let body: ApiEnvelope<{ project_id?: string }> | null = null
     try {
@@ -1066,7 +1115,7 @@ async function handleFork() {
       openAuthModal({
         reason: '登录状态已过期，重新登录后将自动完成复刻。',
         onSuccess: () => {
-          void handleFork()
+          void handleFork(forkFrom)
         }
       })
       return
@@ -1403,7 +1452,7 @@ useSeoMeta({
                 type="button"
                 class="fc-btn fc-btn-primary px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                 :disabled="forking"
-                @click="handleFork"
+                @click="handleFork()"
               >
                 <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="5" cy="3.5" r="1.5" />
@@ -1495,6 +1544,15 @@ useSeoMeta({
                       @click="copyPrompt(node)"
                     >
                       {{ copiedPromptNodeId === node.id ? '已复制' : '复制提示词' }}
+                    </button>
+                    <button
+                      v-if="!usingDemoFallback && UUID_RE.test(node.id)"
+                      type="button"
+                      class="fc-btn fc-btn-secondary fc-btn-sm"
+                      :disabled="forking"
+                      @click="handleFork(node.id)"
+                    >
+                      从此轮分叉
                     </button>
                   </div>
                 </header>
@@ -1657,7 +1715,49 @@ useSeoMeta({
               >
                 {{ visibilityMessage }}
               </p>
+              <button
+                v-if="needsRedactionFix"
+                type="button"
+                class="fc-btn fc-btn-primary fc-btn-sm mt-2 w-full"
+                :disabled="redacting"
+                @click="redactAndRepublish"
+              >
+                {{ redacting ? '正在脱敏…' : '一键脱敏并重新公开' }}
+              </button>
             </div>
+          </section>
+
+          <section v-if="persistedEvalScores.length" class="fc-card p-4">
+            <h2 class="text-sm font-bold text-[#18181B]">AI 5 维评分</h2>
+            <ul class="mt-3 space-y-2.5">
+              <li
+                v-for="card in persistedEvalScores"
+                :key="card.nodeId"
+                class="fc-subpanel px-3 py-2.5"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <p class="min-w-0 truncate text-xs font-semibold text-[#18181B]" :title="card.modelName">
+                    {{ formatModelDisplayName(card.modelName) }}
+                  </p>
+                  <span class="fc-num shrink-0 text-xs font-bold text-[#E5484D]">{{ card.overallScore.toFixed(1) }} / 10</span>
+                </div>
+                <div class="mt-2 space-y-1.5">
+                  <div v-for="dim in card.dimensions" :key="dim.key" class="flex items-center gap-2">
+                    <span class="w-[62px] shrink-0 text-[10.5px] leading-tight text-[#8A8A93]">{{ dim.label }}</span>
+                    <div class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[#F2F1ED]">
+                      <div
+                        class="h-full rounded-full bg-[#E5484D]"
+                        :style="{ width: `${dim.score * 10}%` }"
+                      ></div>
+                    </div>
+                    <span class="fc-num w-6 shrink-0 text-right text-[10.5px] font-semibold text-[#52525B]">{{ dim.score.toFixed(1) }}</span>
+                  </div>
+                </div>
+                <p v-if="card.verdict" class="mt-2 truncate text-[11px] text-[#71717A]" :title="card.verdict">
+                  {{ card.verdict }}
+                </p>
+              </li>
+            </ul>
           </section>
 
           <section v-if="modelDisclosures.length" class="fc-card p-4">

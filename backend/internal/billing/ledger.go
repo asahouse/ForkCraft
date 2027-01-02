@@ -17,6 +17,10 @@ const (
 	ReasonReplayHold = "replay_hold"
 	// ReasonReplaySettle is written when held credits are settled after a replay.
 	ReasonReplaySettle = "replay_settle"
+	// ReasonOptimizeHold is written when credits are pre-deducted before an optimize run.
+	ReasonOptimizeHold = "optimize_hold"
+	// ReasonOptimizeSettle is written when held credits are settled after an optimize run.
+	ReasonOptimizeSettle = "optimize_settle"
 	// ReasonRedeemCode is written when a redeem code is consumed.
 	ReasonRedeemCode = "redeem_code"
 
@@ -148,16 +152,25 @@ func SettleCredits(pool *db.Pool, userID string, heldAmount, actualAmount int, r
 // SettleCredits refunds heldAmount-actualAmount, or charges the shortfall when
 // actualAmount exceeds heldAmount (never allowing a negative balance).
 func (l *Ledger) SettleCredits(userID string, heldAmount, actualAmount int, refID string) (int, error) {
+	return l.SettleCreditsWithReason(userID, heldAmount, actualAmount, refID, ReasonReplaySettle)
+}
+
+// SettleCreditsWithReason behaves like SettleCredits but records a custom
+// ledger reason (e.g. ReasonOptimizeSettle).
+func (l *Ledger) SettleCreditsWithReason(userID string, heldAmount, actualAmount int, refID, reason string) (int, error) {
 	timeout := l.settleTimeout
 	if timeout <= 0 {
 		timeout = settleTimeout
 	}
+	if strings.TrimSpace(reason) == "" {
+		reason = ReasonReplaySettle
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	return l.settleCredits(ctx, userID, heldAmount, actualAmount, refID)
+	return l.settleCredits(ctx, userID, heldAmount, actualAmount, refID, reason)
 }
 
-func (l *Ledger) settleCredits(ctx context.Context, userID string, heldAmount, actualAmount int, refID string) (int, error) {
+func (l *Ledger) settleCredits(ctx context.Context, userID string, heldAmount, actualAmount int, refID, reason string) (int, error) {
 	if heldAmount < 0 || actualAmount < 0 {
 		return 0, ErrInvalidAmount
 	}
@@ -185,7 +198,7 @@ func (l *Ledger) settleCredits(ctx context.Context, userID string, heldAmount, a
 			UserID:       userID,
 			Delta:        delta,
 			BalanceAfter: next,
-			Reason:       ReasonReplaySettle,
+			Reason:       reason,
 			RefID:        refID,
 		}); err != nil {
 			return err

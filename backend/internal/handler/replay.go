@@ -17,6 +17,7 @@ import (
 
 	"forkcraft/backend/internal/artifact"
 	"forkcraft/backend/internal/auth"
+	"forkcraft/backend/internal/billing"
 	"forkcraft/backend/internal/config"
 	"forkcraft/backend/internal/db"
 	"forkcraft/backend/internal/httpx"
@@ -42,6 +43,12 @@ type ReplayStore interface {
 	InsertAssistantReplayNode(ctx context.Context, in repo.AssistantReplayNode) (string, error)
 	InsertArtifact(ctx context.Context, projectID, artifactType, title, sourceCode string) (string, error)
 	GetUserCreditBalance(ctx context.Context, userID string) (int, error)
+}
+
+// projectVerifierStore is an optional narrow extension implemented by
+// poolReplayStore to auto-unlock the is_verified recommendation gate.
+type projectVerifierStore interface {
+	MarkProjectVerified(ctx context.Context, projectID string) error
 }
 
 type poolReplayStore struct {
@@ -72,16 +79,33 @@ func (s poolReplayStore) GetUserCreditBalance(ctx context.Context, userID string
 	return repo.GetUserCreditBalance(ctx, s.pool, userID)
 }
 
+func (s poolReplayStore) MarkProjectVerified(ctx context.Context, projectID string) error {
+	if s.pool == nil || s.pool.Raw() == nil {
+		return db.ErrNotConfigured
+	}
+	_, err := s.pool.Raw().Exec(ctx,
+		`UPDATE projects SET is_verified = TRUE, updated_at = NOW() WHERE id = $1::uuid`,
+		projectID,
+	)
+	return err
+}
+
 type ReplayHandler struct {
 	store   ReplayStore
 	cfg     config.Config
 	client  *llm.Client
 	logger  *slog.Logger
 	nowFunc func() time.Time
+	ledger  *billing.Ledger
+	locker  billing.RunLocker
 }
 
 func NewReplayHandler(pool *db.Pool, cfg config.Config) *ReplayHandler {
-	return NewReplayHandlerWithStore(poolReplayStore{pool: pool}, cfg)
+	h := NewReplayHandlerWithStore(poolReplayStore{pool: pool}, cfg)
+	if pool != nil {
+		h.WithBilling(billing.NewLedger(pool), billing.NewRunLocker(cfg.RedisAddr))
+	}
+	return h
 }
 
 func NewReplayHandlerWithStore(store ReplayStore, cfg config.Config) *ReplayHandler {
@@ -92,6 +116,14 @@ func NewReplayHandlerWithStore(store ReplayStore, cfg config.Config) *ReplayHand
 		logger:  slog.Default(),
 		nowFunc: time.Now,
 	}
+}
+
+// WithBilling injects the credit ledger and per-user run locker (used by
+// production wiring and tests; nil disables the respective behavior).
+func (h *ReplayHandler) WithBilling(ledger *billing.Ledger, locker billing.RunLocker) *ReplayHandler {
+	h.ledger = ledger
+	h.locker = locker
+	return h
 }
 
 func (h *ReplayHandler) loggerOrDefault() *slog.Logger {
@@ -222,6 +254,70 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.locker != nil {
+		release, acquired, lockErr := h.locker.Acquire(r.Context(), ownerID, replayTotalTimeout+15*time.Second)
+		if lockErr != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, httpx.CodeInternal, reqID)
+			return
+		}
+		if !acquired {
+			httpx.WriteErrorWithMessage(w, http.StatusTooManyRequests, httpx.CodeRateLimited, reqID,
+				"当前已有正在运行的对比任务，请稍候或先停止当前任务")
+			return
+		}
+		defer release()
+	}
+
+	var (
+		mu      sync.Mutex
+		outcome = make(map[string]string, len(req.Targets))
+	)
+
+	platformSlots := make(map[string]struct{})
+	if req.BillingMode == "credits" {
+		for _, t := range req.Targets {
+			if t.Provider != llm.ProviderBYOK {
+				platformSlots[t.SlotID] = struct{}{}
+			}
+		}
+	}
+	heldAmount := 0
+	var settleOnce sync.Once
+	settleCredits := func() {}
+	if len(platformSlots) > 0 && h.ledger != nil {
+		heldAmount = len(platformSlots) * 2
+		if _, err := h.ledger.HoldCredits(r.Context(), ownerID, heldAmount, billing.ReasonReplayHold, reqID); err != nil {
+			if errors.Is(err, billing.ErrInsufficientCredits) {
+				httpx.WriteErrorWithMessage(w, http.StatusPaymentRequired, httpx.CodeInsufficientCredits, reqID,
+					"平台积分余额不足，请先兑换充值卡密或切换为自有 API Key")
+				return
+			}
+			writeStoreError(w, reqID, err)
+			return
+		}
+		settleCredits = func() {
+			settleOnce.Do(func() {
+				mu.Lock()
+				actual := 0
+				for slot := range platformSlots {
+					if outcome[slot] == "completed" {
+						actual += 2
+					}
+				}
+				mu.Unlock()
+				if actual > heldAmount {
+					actual = heldAmount
+				}
+				if _, err := h.ledger.SettleCredits(ownerID, heldAmount, actual, reqID); err != nil {
+					h.loggerOrDefault().Warn("replay_settle_failed", "request_id", reqID)
+				}
+			})
+		}
+		// SettleCredits uses its own background context, so client disconnects
+		// still refund the unused hold.
+		defer settleCredits()
+	}
+
 	messages := make([]llm.Message, 0, len(chain)+1)
 	for _, node := range chain {
 		role := node.Role
@@ -279,11 +375,7 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 	emitFrame("run_start", runStartPayload{UserNodeID: userNodeID, Slots: slots})
 
 	eventCh := make(chan SSEEvent, 128)
-	var (
-		wg      sync.WaitGroup
-		mu      sync.Mutex
-		outcome = make(map[string]string, len(req.Targets))
-	)
+	var wg sync.WaitGroup
 
 	for _, target := range req.Targets {
 		wg.Add(1)
@@ -314,6 +406,7 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 
 	completedSlots := make([]string, 0, len(req.Targets))
 	failedSlots := make([]string, 0, len(req.Targets))
+	succeededModels := make(map[string]struct{})
 	mu.Lock()
 	for _, slot := range slots {
 		if outcome[slot] == "completed" {
@@ -322,7 +415,25 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 			failedSlots = append(failedSlots, slot)
 		}
 	}
+	for _, t := range req.Targets {
+		if outcome[t.SlotID] == "completed" {
+			succeededModels[t.Provider+"/"+t.ModelName] = struct{}{}
+		}
+	}
 	mu.Unlock()
+
+	settleCredits()
+
+	if verifier, ok := h.store.(projectVerifierStore); ok && len(succeededModels) >= 2 {
+		verifyCtx, cancelVerify := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := verifier.MarkProjectVerified(verifyCtx, project.ID); err != nil {
+			h.loggerOrDefault().Warn("replay_mark_verified_failed",
+				"request_id", reqID,
+				"project_id", project.ID,
+			)
+		}
+		cancelVerify()
+	}
 
 	balanceAfter, balErr := h.store.GetUserCreditBalance(r.Context(), ownerID)
 	if balErr != nil {

@@ -537,6 +537,7 @@ onMounted(() => {
 
     <div v-if="currentStep === 1" class="mt-6">
       <ImportStepSource :api-base="apiBase" :external-error="sourceError" @analyze="handleAnalyze" />
+      <ImportExtensionBanner :api-base="apiBase" class="mx-auto mt-5 max-w-[780px]" />
     </div>
 
     <div v-else-if="currentStep === 2 && analysis && workingDoc" class="mt-6">

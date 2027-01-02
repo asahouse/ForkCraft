@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthModal } from '~/composables/useAuth'
+import { getImportPlatformMeta } from '~/utils/platforms'
+import { formatModelDisplayName } from '~/utils/models'
 
 useHead({ title: '我的作品 — ForkCraft 复刻工坊' })
 
@@ -8,10 +10,12 @@ interface MyProject {
   id: string
   slug: string
   title: string
+  summary?: string
   category: string
   tags?: string[]
   visibility: 'private' | 'unlisted' | 'public'
   source_platform: string
+  source_url?: string
   node_count: number
   artifact_count: number
   updated_at: string
@@ -37,7 +41,17 @@ const config = useRuntimeConfig()
 const { authUser, authLoaded, openAuthModal, fetchMe } = useAuthModal()
 const apiBase = computed(() => String(config.public.apiBase || '/api'))
 
-const filterVis = ref<'all' | 'public' | 'unlisted' | 'private' | 'favorites'>('all')
+type FilterTab = 'all' | 'public' | 'unlisted' | 'private' | 'favorites'
+
+const filterTabs: { id: FilterTab; label: string }[] = [
+  { id: 'all', label: '全部' },
+  { id: 'public', label: '公开' },
+  { id: 'unlisted', label: '仅链接' },
+  { id: 'private', label: '私密草稿' },
+  { id: 'favorites', label: '我的收藏' }
+]
+
+const filterVis = ref<FilterTab>('all')
 const items = ref<MyProject[]>([])
 const favorites = ref<FavoriteProject[]>([])
 const stats = ref({ public_count: 0, total_views: 0, total_forks: 0 })
@@ -46,9 +60,13 @@ const feedback = ref<{ type: 'ok' | 'error'; text: string } | null>(null)
 
 const editingId = ref<string | null>(null)
 const editingTitle = ref('')
+const editingSummary = ref('')
+const editingCategory = ref('html_app')
 const editingTags = ref('')
 const confirmDeleteId = ref<string | null>(null)
 const busyId = ref<string | null>(null)
+const redactionRetryProjectId = ref<string | null>(null)
+const redactingId = ref<string | null>(null)
 
 const categoryLabel: Record<string, string> = {
   html_app: '交互应用',
@@ -131,6 +149,7 @@ async function removeFavorite(proj: FavoriteProject) {
 }
 
 async function loadProjects() {
+  redactionRetryProjectId.value = null
   if (filterVis.value === 'favorites') {
     await loadFavorites()
     return
@@ -178,7 +197,7 @@ function parseTags(raw: string): string[] {
     if (seen.has(key)) continue
     seen.add(key)
     result.push(tag)
-    if (result.length >= 8) break
+    if (result.length >= 5) break
   }
   return result
 }
@@ -186,6 +205,8 @@ function parseTags(raw: string): string[] {
 function startRename(proj: MyProject) {
   editingId.value = proj.id
   editingTitle.value = proj.title
+  editingSummary.value = proj.summary || ''
+  editingCategory.value = proj.category || 'html_app'
   editingTags.value = (proj.tags || []).map((tag) => `#${tag}`).join(' ')
   feedback.value = null
 }
@@ -193,34 +214,44 @@ function startRename(proj: MyProject) {
 function cancelRename() {
   editingId.value = null
   editingTitle.value = ''
+  editingSummary.value = ''
+  editingCategory.value = 'html_app'
   editingTags.value = ''
 }
 
 async function saveRename(proj: MyProject) {
-  const nextTitle = editingTitle.value.trim()
+  const nextTitle = editingTitle.value.trim().slice(0, 200)
   if (!nextTitle) {
     feedback.value = { type: 'error', text: '作品标题不能为空。' }
     return
   }
+  const nextSummary = editingSummary.value.trim().slice(0, 500)
+  const nextCategory = editingCategory.value
   const nextTags = parseTags(editingTags.value)
   busyId.value = proj.id
   feedback.value = null
+  redactionRetryProjectId.value = null
   try {
     const res = await fetch(`${apiBase.value}/v1/projects/${encodeURIComponent(proj.id)}`, {
       method: 'PATCH',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: nextTitle, category: proj.category, tags: nextTags })
+      body: JSON.stringify({ title: nextTitle, summary: nextSummary, category: nextCategory, tags: nextTags })
     })
     const payload = await res.json().catch(() => null)
+    if (res.status === 401 || payload?.code === 40101) {
+      openAuthModal()
+      return
+    }
     if (!res.ok || payload?.code !== 0) {
       feedback.value = { type: 'error', text: payload?.message || '更新失败，请稍后重试。' }
       return
     }
     proj.title = payload?.data?.title || nextTitle
+    proj.summary = typeof payload?.data?.summary === 'string' ? payload.data.summary : nextSummary
+    proj.category = payload?.data?.category || nextCategory
     proj.tags = Array.isArray(payload?.data?.tags) ? payload.data.tags : nextTags
-    editingId.value = null
-    editingTags.value = ''
+    cancelRename()
     feedback.value = { type: 'ok', text: '已更新作品信息。' }
   } catch {
     feedback.value = { type: 'error', text: '网络异常，更新失败。' }
@@ -229,10 +260,14 @@ async function saveRename(proj: MyProject) {
   }
 }
 
-async function changeVisibility(proj: MyProject, nextVis: string) {
+async function changeVisibility(proj: MyProject, nextVis: string, selectEl?: HTMLSelectElement | null) {
   if (nextVis === proj.visibility) return
   busyId.value = proj.id
   feedback.value = null
+  redactionRetryProjectId.value = null
+  const revertSelect = () => {
+    if (selectEl) selectEl.value = proj.visibility
+  }
   try {
     const res = await fetch(`${apiBase.value}/v1/projects/${encodeURIComponent(proj.id)}/visibility`, {
       method: 'PATCH',
@@ -241,11 +276,18 @@ async function changeVisibility(proj: MyProject, nextVis: string) {
       body: JSON.stringify({ visibility: nextVis })
     })
     const payload = await res.json().catch(() => null)
+    if (res.status === 401 || payload?.code === 40101) {
+      revertSelect()
+      openAuthModal()
+      return
+    }
     if (!res.ok || payload?.code !== 0) {
+      revertSelect()
       if (payload?.code === 40002) {
+        redactionRetryProjectId.value = proj.id
         feedback.value = {
           type: 'error',
-          text: `无法公开「${proj.title}」：检测到未脱敏的高危密钥（错误码 40002），请先脱敏后再发布。`
+          text: `无法公开「${proj.title}」：检测到未脱敏的高危密钥（错误码 40002），可一键脱敏后重试公开。`
         }
       } else {
         feedback.value = { type: 'error', text: payload?.message || '可见性更新失败。' }
@@ -258,21 +300,65 @@ async function changeVisibility(proj: MyProject, nextVis: string) {
       items.value = items.value.filter((item) => item.id !== proj.id)
     }
   } catch {
+    revertSelect()
     feedback.value = { type: 'error', text: '网络异常，切换可见性失败。' }
   } finally {
     busyId.value = null
   }
 }
 
+function onVisibilitySelect(proj: MyProject, event: Event) {
+  const selectEl = event.target as HTMLSelectElement
+  void changeVisibility(proj, selectEl.value, selectEl)
+}
+
+async function redactAndRepublish() {
+  const proj = items.value.find((item) => item.id === redactionRetryProjectId.value)
+  if (!proj || redactingId.value) return
+  redactingId.value = proj.id
+  feedback.value = null
+  try {
+    const res = await fetch(`${apiBase.value}/v1/projects/${encodeURIComponent(proj.id)}/redact`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { Accept: 'application/json' }
+    })
+    const payload = await res.json().catch(() => null)
+    if (res.status === 401 || payload?.code === 40101) {
+      openAuthModal()
+      return
+    }
+    if (!res.ok || payload?.code !== 0) {
+      feedback.value = { type: 'error', text: payload?.message || '脱敏失败，请稍后重试。' }
+      return
+    }
+    redactionRetryProjectId.value = null
+    const count = Number(payload?.data?.redacted_count) || 0
+    await changeVisibility(proj, 'public')
+    if (feedback.value?.type === 'ok') {
+      feedback.value.text = `已自动脱敏 ${count} 处敏感信息。${feedback.value.text}`
+    }
+  } catch {
+    feedback.value = { type: 'error', text: '网络异常，脱敏失败。' }
+  } finally {
+    redactingId.value = null
+  }
+}
+
 async function deleteProject(proj: MyProject) {
   busyId.value = proj.id
   feedback.value = null
+  redactionRetryProjectId.value = null
   try {
     const res = await fetch(`${apiBase.value}/v1/projects/${encodeURIComponent(proj.id)}`, {
       method: 'DELETE',
       credentials: 'include'
     })
     const payload = await res.json().catch(() => null)
+    if (res.status === 401 || payload?.code === 40101) {
+      openAuthModal()
+      return
+    }
     if (!res.ok || payload?.code !== 0) {
       feedback.value = { type: 'error', text: payload?.message || '删除失败，请稍后重试。' }
       return
@@ -285,6 +371,14 @@ async function deleteProject(proj: MyProject) {
   } finally {
     busyId.value = null
   }
+}
+
+function sourcePlatformLabel(raw?: string): string {
+  const value = (raw || '').trim()
+  if (!value) return '未知来源'
+  const meta = getImportPlatformMeta(value.toLowerCase())
+  if (meta) return meta.label
+  return formatModelDisplayName(value)
 }
 
 function formatDate(raw: string): string {
@@ -373,18 +467,12 @@ onMounted(async () => {
 
       <div class="mb-4 flex min-w-0 flex-wrap items-center gap-1.5">
         <button
-          v-for="tab in [
-            { id: 'all', label: '全部' },
-            { id: 'public', label: '公开' },
-            { id: 'unlisted', label: '仅链接' },
-            { id: 'private', label: '私密草稿' },
-            { id: 'favorites', label: '我的收藏' }
-          ]"
+          v-for="tab in filterTabs"
           :key="tab.id"
           type="button"
           class="fc-btn fc-btn-sm min-w-0"
           :class="filterVis === tab.id ? '!border-[#222222] !bg-[#222222] !text-white' : ''"
-          @click="filterVis = tab.id as any"
+          @click="filterVis = tab.id"
         >
           {{ tab.label }}
         </button>
@@ -392,13 +480,23 @@ onMounted(async () => {
 
       <div
         v-if="feedback"
-        class="mb-4 rounded-[3px] border px-3.5 py-2.5 text-xs"
+        class="mb-4 rounded-[6px] border px-3.5 py-2.5 text-xs"
         :class="feedback.type === 'ok'
           ? 'border-[#BBF7D0] bg-[#ECFDF5] text-[#166534]'
           : 'border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]'"
         role="status"
       >
-        {{ feedback.text }}
+        <span class="leading-relaxed">{{ feedback.text }}</span>
+        <div v-if="redactionRetryProjectId" class="mt-2">
+          <button
+            type="button"
+            class="fc-btn fc-btn-primary fc-btn-sm"
+            :disabled="redactingId !== null"
+            @click="redactAndRepublish"
+          >
+            {{ redactingId ? '正在脱敏…' : '一键脱敏并重试公开' }}
+          </button>
+        </div>
       </div>
 
       <div v-if="loading" class="fc-card p-8 text-center text-xs text-[#858585]">
@@ -481,32 +579,52 @@ onMounted(async () => {
           class="fc-card flex min-w-0 flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
         >
           <div class="min-w-0 flex-1">
-            <div v-if="editingId === proj.id" class="flex min-w-0 flex-wrap items-center gap-2">
+            <div v-if="editingId === proj.id" class="min-w-0 space-y-2">
               <input
                 v-model="editingTitle"
                 type="text"
-                class="fc-input min-w-0 max-w-md py-1 text-sm sm:flex-1"
+                class="fc-input w-full py-1.5 text-sm"
                 maxlength="200"
+                required
+                placeholder="作品标题（必填，最多 200 字）"
+                aria-label="作品标题"
                 @keyup.enter="saveRename(proj)"
                 @keyup.esc="cancelRename"
               />
-              <input
-                v-model="editingTags"
-                type="text"
-                class="fc-input min-w-0 max-w-md py-1 text-sm sm:flex-1"
-                placeholder="标签，用逗号或空格分隔，最多 8 个"
-                @keyup.enter="saveRename(proj)"
+              <textarea
+                v-model="editingSummary"
+                rows="2"
+                maxlength="500"
+                class="fc-textarea w-full text-xs"
+                placeholder="简要介绍作品亮点、使用场景或实测结论…"
+                aria-label="作品简介"
                 @keyup.esc="cancelRename"
-              />
-              <button
-                type="button"
-                class="fc-btn fc-btn-primary fc-btn-sm shrink-0"
-                :disabled="busyId === proj.id"
-                @click="saveRename(proj)"
-              >
-                保存
-              </button>
-              <button type="button" class="fc-btn fc-btn-sm shrink-0" @click="cancelRename">取消</button>
+              ></textarea>
+              <div class="flex min-w-0 flex-wrap items-center gap-2">
+                <select v-model="editingCategory" class="fc-select min-w-0 !w-auto !py-1.5 text-xs" aria-label="作品类型">
+                  <option value="html_app">网页应用</option>
+                  <option value="doc_report">研报文档</option>
+                  <option value="image_gallery">图文画廊</option>
+                </select>
+                <input
+                  v-model="editingTags"
+                  type="text"
+                  class="fc-input min-w-0 flex-1 py-1.5 text-xs"
+                  placeholder="标签，用逗号或空格分隔，最多 5 个"
+                  aria-label="作品标签"
+                  @keyup.enter="saveRename(proj)"
+                  @keyup.esc="cancelRename"
+                />
+                <button
+                  type="button"
+                  class="fc-btn fc-btn-primary fc-btn-sm shrink-0"
+                  :disabled="busyId === proj.id"
+                  @click="saveRename(proj)"
+                >
+                  保存
+                </button>
+                <button type="button" class="fc-btn fc-btn-sm shrink-0" @click="cancelRename">取消</button>
+              </div>
             </div>
             <div v-else class="flex flex-wrap items-center gap-2">
               <NuxtLink :to="`/p/${proj.slug}`" class="min-w-0 max-w-full truncate text-sm font-bold text-[#222222] hover:text-[#FA5C5C]">
@@ -515,6 +633,10 @@ onMounted(async () => {
               <span class="fc-badge shrink-0" :class="visClass[proj.visibility]">{{ visLabel[proj.visibility] }}</span>
               <span class="fc-badge shrink-0 bg-[#F4F4F4] text-[#606060]">{{ categoryLabel[proj.category] || proj.category }}</span>
             </div>
+
+            <p v-if="proj.summary && editingId !== proj.id" class="mt-1 line-clamp-2 text-xs leading-relaxed text-[#52525B]">
+              {{ proj.summary }}
+            </p>
 
             <div v-if="proj.tags?.length" class="mt-1.5 flex flex-wrap items-center gap-1">
               <span
@@ -527,7 +649,7 @@ onMounted(async () => {
             </div>
 
             <div class="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-[#858585]">
-              <span>来源：{{ proj.source_platform }}</span>
+              <span>来源：{{ sourcePlatformLabel(proj.source_platform) }}</span>
               <span class="fc-num">{{ proj.node_count }} 个节点</span>
               <span class="fc-num">{{ proj.artifact_count }} 个产物</span>
               <span class="fc-num">更新于 {{ formatDate(proj.updated_at) }}</span>
@@ -540,7 +662,7 @@ onMounted(async () => {
               class="fc-select min-w-0 max-w-full !w-auto !py-1 text-xs"
               :disabled="busyId === proj.id"
               aria-label="切换可见性"
-              @change="changeVisibility(proj, ($event.target as HTMLSelectElement).value)"
+              @change="onVisibilitySelect(proj, $event)"
             >
               <option value="private">私密草稿</option>
               <option value="unlisted">仅链接可见</option>

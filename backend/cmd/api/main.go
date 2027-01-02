@@ -115,6 +115,7 @@ func main() {
 	mux.Handle("PATCH /api/v1/projects/{id}", requireAuth(http.HandlerFunc(projectsHandler.Update)))
 	mux.Handle("DELETE /api/v1/projects/{id}", requireAuth(http.HandlerFunc(projectsHandler.Delete)))
 	mux.Handle("POST /api/v1/projects/{id}/fork", requireAuth(http.HandlerFunc(projectsHandler.Fork)))
+	mux.Handle("POST /api/v1/projects/{id}/redact", requireAuth(http.HandlerFunc(projectsHandler.Redact)))
 	mux.Handle("POST /api/v1/projects/{id}/favorite", requireAuth(http.HandlerFunc(favoritesHandler.Toggle)))
 	mux.HandleFunc("GET /api/v1/projects/{id}/favorite", favoritesHandler.Status)
 	mux.Handle("GET /api/v1/favorites", requireAuth(http.HandlerFunc(favoritesHandler.List)))

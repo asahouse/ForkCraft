@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"forkcraft/backend/internal/auth"
+	"forkcraft/backend/internal/billing"
 	"forkcraft/backend/internal/config"
 	"forkcraft/backend/internal/db"
 	"forkcraft/backend/internal/httpx"
@@ -64,10 +65,16 @@ type OptimizeHandler struct {
 	cfg        config.Config
 	httpClient *http.Client
 	logger     *slog.Logger
+	ledger     *billing.Ledger
+	locker     billing.RunLocker
 }
 
 func NewOptimizeHandler(pool *db.Pool, cfg config.Config) *OptimizeHandler {
-	return NewOptimizeHandlerWithStore(poolOptimizeStore{pool: pool}, cfg)
+	h := NewOptimizeHandlerWithStore(poolOptimizeStore{pool: pool}, cfg)
+	if pool != nil {
+		h.WithBilling(billing.NewLedger(pool), billing.NewRunLocker(cfg.RedisAddr))
+	}
+	return h
 }
 
 func NewOptimizeHandlerWithStore(store OptimizeStore, cfg config.Config) *OptimizeHandler {
@@ -79,11 +86,69 @@ func NewOptimizeHandlerWithStore(store OptimizeStore, cfg config.Config) *Optimi
 	}
 }
 
+// WithBilling injects the credit ledger and per-user run locker (used by
+// production wiring and tests; nil disables the respective behavior).
+func (h *OptimizeHandler) WithBilling(ledger *billing.Ledger, locker billing.RunLocker) *OptimizeHandler {
+	h.ledger = ledger
+	h.locker = locker
+	return h
+}
+
 func (h *OptimizeHandler) loggerOrDefault() *slog.Logger {
 	if h.logger != nil {
 		return h.logger
 	}
 	return slog.Default()
+}
+
+// beginOptimizeRun enforces the per-user single-flight lock and, in credits
+// mode, pre-holds 2 credits. The returned done callback settles the hold
+// (actual=1 on success, full refund otherwise) and releases the lock; it must
+// always be deferred. ok=false means an error response was already written.
+func (h *OptimizeHandler) beginOptimizeRun(w http.ResponseWriter, r *http.Request, ownerID, reqID, mode string) (done func(success bool), ok bool) {
+	release := func() {}
+	if h.locker != nil {
+		rel, acquired, err := h.locker.Acquire(r.Context(), ownerID, optimizeTimeout+15*time.Second)
+		if err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, httpx.CodeInternal, reqID)
+			return nil, false
+		}
+		if !acquired {
+			httpx.WriteErrorWithMessage(w, http.StatusTooManyRequests, httpx.CodeRateLimited, reqID,
+				"当前已有正在运行的对比任务，请稍候或先停止当前任务")
+			return nil, false
+		}
+		release = rel
+	}
+
+	settle := func(bool) {}
+	if mode == "credits" && h.ledger != nil {
+		const heldAmount = 2
+		if _, err := h.ledger.HoldCredits(r.Context(), ownerID, heldAmount, billing.ReasonOptimizeHold, reqID); err != nil {
+			release()
+			if errors.Is(err, billing.ErrInsufficientCredits) {
+				httpx.WriteErrorWithMessage(w, http.StatusPaymentRequired, httpx.CodeInsufficientCredits, reqID,
+					"平台积分余额不足，请先兑换充值卡密或切换为自有 API Key")
+				return nil, false
+			}
+			writeStoreError(w, reqID, err)
+			return nil, false
+		}
+		settle = func(success bool) {
+			actual := 0
+			if success {
+				actual = 1
+			}
+			if _, err := h.ledger.SettleCreditsWithReason(ownerID, heldAmount, actual, reqID, billing.ReasonOptimizeSettle); err != nil {
+				h.loggerOrDefault().Warn("optimize_settle_failed", "request_id", reqID)
+			}
+		}
+	}
+
+	return func(success bool) {
+		settle(success)
+		release()
+	}, true
 }
 
 type optimizeCompressRequest struct {
@@ -213,6 +278,13 @@ func (h *OptimizeHandler) Compress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	done, runOK := h.beginOptimizeRun(w, r, ownerID, reqID, mode)
+	if !runOK {
+		return
+	}
+	succeeded := false
+	defer func() { done(succeeded) }()
+
 	chain, err := h.store.GetAncestorChain(r.Context(), projectID, req.TargetNodeID, nil)
 	if err != nil {
 		writeStoreError(w, reqID, err)
@@ -262,6 +334,7 @@ func (h *OptimizeHandler) Compress(w http.ResponseWriter, r *http.Request) {
 		"token_in", tokenIn,
 		"token_out", tokenOut,
 	)
+	succeeded = true
 	httpx.WriteJSON(w, http.StatusOK, reqID, result)
 }
 
@@ -319,6 +392,13 @@ func (h *OptimizeHandler) Judge(w http.ResponseWriter, r *http.Request) {
 		writeOptimizeFailure(w, reqID, fail)
 		return
 	}
+
+	done, runOK := h.beginOptimizeRun(w, r, ownerID, reqID, mode)
+	if !runOK {
+		return
+	}
+	succeeded := false
+	defer func() { done(succeeded) }()
 
 	nodes, err := h.store.LoadCandidateNodes(r.Context(), projectID, nodeIDs)
 	if err != nil {
@@ -405,6 +485,7 @@ func (h *OptimizeHandler) Judge(w http.ResponseWriter, r *http.Request) {
 		"token_in", tokenIn,
 		"token_out", tokenOut,
 	)
+	succeeded = true
 	httpx.WriteJSON(w, http.StatusOK, reqID, result)
 }
 

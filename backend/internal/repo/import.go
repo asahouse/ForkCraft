@@ -13,6 +13,31 @@ import (
 	"forkcraft/backend/internal/ucas"
 )
 
+// sanitizeSourcePlatform normalizes the UCAS source platform for storage.
+func sanitizeSourcePlatform(raw string) string {
+	p := truncateRunes(strings.ToLower(strings.TrimSpace(raw)), 32)
+	if p == "" {
+		return ucas.PlatformManual
+	}
+	return p
+}
+
+// sanitizeSourceURL only accepts empty values or http(s) URLs up to 2048 bytes;
+// anything else (javascript:, data:, oversized, whitespace-bearing) is dropped.
+func sanitizeSourceURL(raw string) string {
+	u := strings.TrimSpace(raw)
+	if u == "" || len(u) > 2048 {
+		return ""
+	}
+	if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+		return ""
+	}
+	if strings.ContainsAny(u, " \t\r\n") {
+		return ""
+	}
+	return u
+}
+
 var ErrInvalidNodeGraph = errors.New("invalid node graph")
 
 type importedNode struct {
@@ -51,10 +76,11 @@ func ImportProject(ctx context.Context, pool *db.Pool, ownerID string, doc *ucas
 
 	var projectID string
 	err = tx.QueryRow(ctx,
-		`INSERT INTO projects (owner_id, slug, title, category, visibility, audit_status)
-		 VALUES ($1::uuid, $2, $3, $4, 'private', 'pending')
+		`INSERT INTO projects (owner_id, slug, title, category, visibility, audit_status, source_platform, source_url)
+		 VALUES ($1::uuid, $2, $3, $4, 'private', 'pending', $5, $6)
 		 RETURNING id::text`,
 		ownerID, slug, truncateRunes(strings.TrimSpace(doc.Title), ucas.MaxTitleRunes), doc.Category,
+		sanitizeSourcePlatform(doc.SourcePlatform), sanitizeSourceURL(doc.SourceURL),
 	).Scan(&projectID)
 	if err != nil {
 		return "", "", err
