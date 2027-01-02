@@ -181,7 +181,9 @@ const secretHitCount = computed(
 const piiHitCount = computed(() => allHits.value.length - secretHitCount.value)
 
 const previewCards = computed<PreviewCard[]>(() => {
-  const cards = scanResult.value.previewCards
+  const cards = scanResult.value.previewCards.filter(
+    (card) => card.location !== '作品标题' || card.hasHits
+  )
   if (!showHitsOnly.value || allHits.value.length === 0) return cards
   return cards.filter((card) => card.hasHits)
 })
@@ -343,7 +345,7 @@ function handleMaskAll() {
     </section>
 
     <section class="fc-card mt-5 p-5">
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[3px] border border-[#EAEAEA] bg-[#FAFAFA] px-3.5 py-2.5 text-xs">
+      <div class="fc-subpanel flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-xs">
         <span class="inline-flex min-w-0 items-center gap-1.5">
           <img
             v-if="platformIconUrl"
@@ -355,25 +357,25 @@ function handleMaskAll() {
             loading="lazy"
             decoding="async"
           >
-          <span class="font-medium text-[#222222]">{{ platformLabel }}</span>
+          <span class="font-semibold text-[#18181B]">{{ platformLabel }}</span>
         </span>
-        <span class="fc-badge shrink-0 bg-[#FFF0F0] text-[#FA5C5C]">{{ categoryLabel }}</span>
-        <span class="min-w-0 max-w-full break-words text-xs font-bold text-[#222222]">{{ workTitle }}</span>
-        <span class="fc-num shrink-0 text-[#858585]">{{ doc.nodes.length }} 轮对话</span>
-        <span class="shrink-0 text-[#858585]">默认私有保存</span>
+        <span class="fc-badge shrink-0 bg-[#FFF1F2] text-[#BE123C]">{{ categoryLabel }}</span>
+        <span class="min-w-0 max-w-full break-words text-xs font-bold text-[#18181B]">{{ workTitle }}</span>
+        <span class="fc-num shrink-0 text-[#71717A]">{{ doc.nodes.length }} 轮对话</span>
+        <span class="shrink-0 text-[#71717A]">默认私密</span>
       </div>
 
-      <label class="mt-4 flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-[#222222]">
+      <label class="mt-4 flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-[#18181B]">
         <input
           type="checkbox"
-          class="mt-0.5 h-4 w-4 shrink-0 accent-[#FA5C5C]"
+          class="mt-0.5 h-4 w-4 shrink-0 accent-[#E5484D]"
           :checked="redactionConfirmed"
           @change="emit('update:redactionConfirmed', ($event.target as HTMLInputElement).checked)"
         >
         <span>
-          我已确认完成隐私脱敏检查
-          <span class="mt-0.5 block text-[#858585]">
-            作品创建后默认为私有状态，公开分享前还会经过平台二次隐私扫描与内容安全审核。
+          我已确认完成隐私脱敏
+          <span class="mt-0.5 block text-[#71717A]">
+            作品创建后默认私密，选择公开时平台会再次复核敏感信息。
           </span>
         </span>
       </label>

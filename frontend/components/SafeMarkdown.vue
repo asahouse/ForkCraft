@@ -44,7 +44,7 @@ function headingClass(block: MarkdownHeading): string {
 
       <pre
         v-else-if="block.type === 'code'"
-        class="fc-num overflow-x-auto rounded-[3px] border border-[#E8E8E8] bg-[#F7F8FA] p-3 text-xs leading-relaxed text-[#334155]"
+        class="overflow-x-auto rounded-[6px] border border-black/[0.06] bg-[#F7F6F3] p-3 font-mono text-xs leading-relaxed text-[#334155]"
       ><code>{{ block.code }}</code></pre>
 
       <ul v-else-if="block.type === 'list' && !block.ordered" class="list-disc space-y-1.5 pl-5">
@@ -68,8 +68,8 @@ function headingClass(block: MarkdownHeading): string {
         </p>
       </blockquote>
 
-      <div v-else-if="block.type === 'table'" class="overflow-x-auto">
-        <table class="w-full border-collapse text-xs">
+      <div v-else-if="block.type === 'table'" class="-mx-1 overflow-x-auto px-1">
+        <table class="w-full min-w-[440px] border-collapse text-xs">
           <thead>
             <tr class="bg-[#F7F8FA]">
               <th

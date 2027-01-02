@@ -159,81 +159,83 @@ onMounted(() => {
     modelName.value = existing.model_name
     savedMask.value = byok.maskApiKey(existing.api_key)
   }
-  void fetchLedger()
+  if (authUser.value) {
+    void fetchLedger()
+  }
 })
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1060px] px-5 py-6">
-    <div class="flex flex-wrap items-center gap-2">
-      <h1 class="text-2xl font-black text-[#222222]">账号与密钥</h1>
+  <div class="mx-auto w-full max-w-7xl px-4 py-7 sm:px-6 lg:px-8">
+    <div class="flex flex-wrap items-center gap-2.5">
+      <h1 class="text-2xl font-bold tracking-tight text-[#18181B]">账号与密钥</h1>
       <InfoHint
-        text="模型 API Key 仅保存在当前浏览器本地，发起对比时仅用于转发当次请求，服务端不保存、不记录任何密钥内容。"
-        label="本地密钥安全说明"
+        text="模型 API Key 仅保存在当前浏览器本地，发起对比时仅用于转发当次请求，服务端不保存也不记录。"
+        label="本地密钥说明"
       />
-      <span class="inline-flex items-center gap-1 text-[11px] font-medium text-[#15803D]">
+      <span class="inline-flex items-center gap-1.5 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-medium text-[#15803D]">
         <span class="h-1.5 w-1.5 rounded-full bg-[#22C55E]" aria-hidden="true"></span>
         密钥仅存本地
       </span>
     </div>
 
-    <div class="mt-5 grid min-w-0 gap-5 md:grid-cols-2">
+    <div class="mt-6 grid min-w-0 items-start gap-6 lg:grid-cols-12">
       <!-- 左侧：BYOK 密钥配置 -->
-      <section class="fc-card min-w-0 p-5">
-        <div class="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[#E8E8E8] pb-3">
-          <h2 class="text-base font-bold text-[#222222]">我的模型 API Key</h2>
-          <span v-if="savedMask" class="fc-badge fc-num min-w-0 max-w-full truncate bg-[#ECFDF5] text-[#166534]">已保存 {{ savedMask }}</span>
+      <section class="fc-card min-w-0 p-6 lg:col-span-7">
+        <div class="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-black/[0.06] pb-3.5">
+          <h2 class="text-[15px] font-bold text-[#18181B]">自备模型密钥（BYOK）</h2>
+          <span v-if="savedMask" class="fc-badge fc-num min-w-0 max-w-full truncate bg-[#ECFDF5] text-[#15803D]">本地已存 {{ savedMask }}</span>
         </div>
 
         <div class="mt-4">
-          <p class="mb-2 text-xs font-semibold text-[#606060]">快捷预设</p>
+          <p class="mb-2 text-xs font-semibold text-[#52525B]">常用渠道</p>
           <div class="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
             <button
               v-for="preset in byok.presets"
               :key="preset.id"
               type="button"
-              class="fc-btn fc-btn-sm min-w-0"
-              :class="selectedPreset === preset.id ? '!border-[#FA5C5C] !bg-[#FFF0F0] !text-[#FA5C5C]' : ''"
+              class="fc-btn fc-btn-secondary fc-btn-sm min-w-0 justify-start px-3 py-2"
+              :class="selectedPreset === preset.id ? '!border-[#E5484D] !bg-[#FFF5F5] !text-[#E5484D]' : ''"
               @click="applyPreset(preset.id)"
             >
-              <ModelCostBadge :model-name="preset.default_model" />
+              <ModelCostBadge :model-name="preset.default_model" :show-cost="false" />
               <span class="min-w-0 whitespace-normal text-left leading-snug">{{ preset.short_name }}</span>
             </button>
           </div>
         </div>
 
-        <div class="mt-4 space-y-3">
+        <div class="mt-5 space-y-3.5">
           <div>
-            <label class="mb-1 block text-xs font-bold text-[#222222]" for="byok-url">接口地址（Base URL）</label>
+            <label class="mb-1.5 block text-xs font-semibold text-[#18181B]" for="byok-url">接口地址（Base URL）</label>
             <input
               id="byok-url"
               v-model="baseUrl"
               type="url"
-              class="fc-input fc-num"
+              class="fc-input font-mono text-xs"
               placeholder="https://api.siliconflow.cn/v1"
               @input="selectedPreset = 'custom'"
             />
           </div>
 
           <div>
-            <label class="mb-1 block text-xs font-bold text-[#222222]" for="byok-model">默认模型名</label>
+            <label class="mb-1.5 block text-xs font-semibold text-[#18181B]" for="byok-model">默认模型名</label>
             <input
               id="byok-model"
               v-model="modelName"
               type="text"
-              class="fc-input fc-num"
+              class="fc-input font-mono text-xs"
               placeholder="deepseek-ai/DeepSeek-V3"
             />
           </div>
 
           <div>
-            <label class="mb-1 block text-xs font-bold text-[#222222]" for="byok-key">API Key</label>
+            <label class="mb-1.5 block text-xs font-semibold text-[#18181B]" for="byok-key">API Key</label>
             <input
               id="byok-key"
               v-model="apiKey"
               type="password"
               autocomplete="off"
-              class="fc-input fc-num"
+              class="fc-input font-mono text-xs"
               placeholder="sk-..."
             />
           </div>
@@ -241,79 +243,91 @@ onMounted(() => {
 
         <p
           v-if="byokMsg"
-          class="mt-3 rounded-[3px] px-3 py-2 text-xs"
-          :class="byokMsg.type === 'ok' ? 'bg-[#ECFDF5] text-[#166534]' : 'bg-[#FEF2F2] text-[#991B1B]'"
+          class="mt-3.5 rounded-[6px] px-3 py-2 text-xs"
+          :class="byokMsg.type === 'ok' ? 'bg-[#ECFDF5] text-[#15803D]' : 'bg-[#FEF2F2] text-[#B91C1C]'"
           role="status"
         >
           {{ byokMsg.text }}
         </p>
 
-        <div class="mt-4 flex min-w-0 flex-wrap items-center gap-2">
-          <button type="button" class="fc-btn fc-btn-primary min-w-0" @click="saveByok">保存到当前浏览器</button>
-          <button type="button" class="fc-btn fc-btn-secondary hover:!border-[#FECACA] hover:!bg-[#FEF2F2] hover:!text-[#DC2626]" @click="clearByok">清除</button>
+        <div class="mt-5 flex min-w-0 flex-wrap items-center gap-2.5">
+          <button type="button" class="fc-btn fc-btn-primary min-w-0" @click="saveByok">保存到本机浏览器</button>
+          <button v-if="savedMask || apiKey" type="button" class="fc-btn fc-btn-secondary hover:!border-[#FECACA] hover:!bg-[#FEF2F2] hover:!text-[#DC2626]" @click="clearByok">清除密钥</button>
         </div>
       </section>
 
       <!-- 右侧：余额与充值卡密 -->
-      <section class="fc-card min-w-0 p-5">
-        <div class="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[#E8E8E8] pb-3">
-          <h2 class="text-base font-bold text-[#222222]">余额与充值卡密</h2>
-          <span class="fc-num min-w-0 text-xs text-[#858585]">100 积分 = ¥1.00</span>
+      <section class="fc-card min-w-0 p-6 lg:col-span-5">
+        <div class="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-black/[0.06] pb-3.5">
+          <h2 class="text-[15px] font-bold text-[#18181B]">平台积分</h2>
+          <span class="fc-num min-w-0 text-xs text-[#8A8A93]">100 积分 = ¥1.00</span>
         </div>
 
-        <div class="fc-subpanel mt-4 min-w-0 p-4">
-          <div class="text-xs text-[#858585]">当前可用余额</div>
-          <div class="fc-num mt-1 break-words text-2xl font-black text-[#222222]">{{ formattedBalance }}</div>
-        </div>
-
-        <form class="mt-4 flex min-w-0 flex-wrap gap-2" @submit.prevent="handleRedeem">
-          <input
-            v-model="redeemCode"
-            type="text"
-            class="fc-input fc-num min-w-0 flex-1 basis-40"
-            placeholder="输入 16 位充值卡密"
-            :disabled="redeeming"
-          />
-          <button type="submit" class="fc-btn fc-btn-primary shrink-0" :disabled="redeeming">
-            {{ redeeming ? '兑换中…' : '兑换' }}
-          </button>
-        </form>
-
-        <p
-          v-if="redeemMsg"
-          class="mt-3 rounded-[3px] px-3 py-2 text-xs"
-          :class="redeemMsg.type === 'ok' ? 'bg-[#ECFDF5] text-[#166534]' : 'bg-[#FEF2F2] text-[#991B1B]'"
-          role="status"
-        >
-          {{ redeemMsg.text }}
-        </p>
-
-        <div class="mt-5">
-          <h3 class="mb-2 text-xs font-bold text-[#606060]">最近收支流水</h3>
-          <div v-if="ledgerItems.length === 0" class="rounded-[3px] border border-dashed border-[#DADADA] px-3 py-4 text-center text-xs text-[#858585]">
-            暂无消费记录
+        <template v-if="!authUser">
+          <div class="fc-subpanel mt-4 flex flex-col items-start gap-3 p-4">
+            <p class="text-sm font-semibold text-[#18181B]">登录后查看余额与兑换卡密</p>
+            <p class="text-xs leading-relaxed text-[#52525B]">使用平台积分可免配置直接并发对比多款国产模型。</p>
+            <button type="button" class="fc-btn fc-btn-secondary px-4 py-1.5 text-xs" @click="openAuthModal">
+              登录 / 注册
+            </button>
           </div>
-          <div v-else class="min-w-0 overflow-x-auto">
-            <table class="w-full min-w-[240px] border-collapse text-xs">
-              <thead>
-                <tr class="border-b border-[#E8E8E8] text-left text-[#858585]">
-                  <th class="py-1.5 font-medium">原因</th>
-                  <th class="py-1.5 font-medium">变动</th>
-                  <th class="py-1.5 font-medium">余额</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="(item, idx) in ledgerItems" :key="idx" class="border-b border-[#F0F0F0]">
-                  <td class="py-1.5 text-[#222222]">{{ formatReason(item.reason) }}</td>
-                  <td class="fc-num py-1.5 font-bold" :class="item.delta >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'">
-                    {{ item.delta >= 0 ? '+' : '' }}{{ item.delta }}
-                  </td>
-                  <td class="fc-num py-1.5 text-[#606060]">{{ item.balance_after }}</td>
-                </tr>
-              </tbody>
-            </table>
+        </template>
+
+        <template v-else>
+          <div class="fc-subpanel mt-4 min-w-0 p-4">
+            <div class="text-xs text-[#8A8A93]">当前可用余额</div>
+            <div class="fc-num mt-1 break-words text-2xl font-bold text-[#18181B]">{{ formattedBalance }}</div>
           </div>
-        </div>
+
+          <form class="mt-4 flex min-w-0 flex-wrap gap-2" @submit.prevent="handleRedeem">
+            <input
+              v-model="redeemCode"
+              type="text"
+              class="fc-input fc-num min-w-0 flex-1 basis-40"
+              placeholder="输入 16 位充值卡密"
+              :disabled="redeeming"
+            />
+            <button type="submit" class="fc-btn fc-btn-secondary shrink-0 font-semibold" :disabled="redeeming || !redeemCode.trim()">
+              {{ redeeming ? '兑换中…' : '兑换' }}
+            </button>
+          </form>
+
+          <p
+            v-if="redeemMsg"
+            class="mt-3 rounded-[6px] px-3 py-2 text-xs"
+            :class="redeemMsg.type === 'ok' ? 'bg-[#ECFDF5] text-[#15803D]' : 'bg-[#FEF2F2] text-[#B91C1C]'"
+            role="status"
+          >
+            {{ redeemMsg.text }}
+          </p>
+
+          <div class="mt-5">
+            <h3 class="mb-2 text-xs font-semibold text-[#52525B]">最近流水</h3>
+            <div v-if="ledgerItems.length === 0" class="fc-subpanel px-3 py-4 text-center text-xs text-[#8A8A93]">
+              暂无收支记录
+            </div>
+            <div v-else class="min-w-0 overflow-x-auto">
+              <table class="w-full min-w-[240px] border-collapse text-xs">
+                <thead>
+                  <tr class="border-b border-black/[0.06] text-left text-[#8A8A93]">
+                    <th class="py-1.5 font-medium">项目</th>
+                    <th class="py-1.5 font-medium">变动</th>
+                    <th class="py-1.5 font-medium">余额</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(item, idx) in ledgerItems" :key="idx" class="border-b border-black/[0.04]">
+                    <td class="py-2 text-[#18181B]">{{ formatReason(item.reason) }}</td>
+                    <td class="fc-num py-2 font-semibold" :class="item.delta >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'">
+                      {{ item.delta >= 0 ? '+' : '' }}{{ item.delta }}
+                    </td>
+                    <td class="fc-num py-2 text-[#52525B]">{{ item.balance_after }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </template>
       </section>
     </div>
   </div>

@@ -3,19 +3,20 @@
 @tailwind utilities;
 
 :root {
-  --bg: #F4F4F4;
+  --bg: #F7F6F3;
   --surface: #FFFFFF;
-  --surface-sub: #F9F9F9;
-  --border: #DADADA;
-  --border-light: #E8E8E8;
-  --ink: #222222;
-  --ink-sub: #606060;
-  --ink-muted: #858585;
-  --brand: #FA5C5C;
-  --brand-hover: #E94D4D;
-  --green: #16A34A;
-  --radius: 3px;
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --surface-sub: #F2F1ED;
+  --border: #DCDAD4;
+  --border-light: rgba(24, 24, 27, 0.08);
+  --ink: #18181B;
+  --ink-sub: #52525B;
+  --ink-muted: #8A8A93;
+  --brand: #E5484D;
+  --brand-hover: #D13B40;
+  --green: #15803D;
+  --radius: 6px;
+  --shadow-card: 0 1px 2px rgba(24, 24, 27, 0.04), 0 4px 12px rgba(24, 24, 27, 0.03);
+  --shadow-card-hover: 0 4px 14px rgba(24, 24, 27, 0.08), 0 1px 3px rgba(24, 24, 27, 0.05);
 }
 
 @layer base {
@@ -34,8 +35,12 @@
     color: var(--ink);
   }
 
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
   ::selection {
-    background: rgba(250, 92, 92, 0.18);
+    background: rgba(229, 72, 77, 0.16);
   }
 }
 
@@ -55,7 +60,7 @@
 
 .fc-subpanel {
   background: var(--surface-sub);
-  border: 1px solid var(--border-light);
+  border: none;
   border-radius: var(--radius);
 }
 
@@ -63,15 +68,14 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  border-radius: var(--radius);
-  padding: 1px 6px;
+  border-radius: 4px;
+  padding: 2px 7px;
   font-size: 11px;
   font-weight: 600;
-  line-height: 1.6;
+  line-height: 1.5;
 }
 
 .fc-num {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
   font-variant-numeric: tabular-nums;
 }
 
@@ -327,6 +331,5 @@ button:focus-visible {
 }
 
 .fc-model-cost {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
   font-variant-numeric: tabular-nums;
 }

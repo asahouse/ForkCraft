@@ -41,17 +41,17 @@ const config = useRuntimeConfig()
 
 const creatorId = computed(() => String(route.params.id || '').trim())
 
-const creatorUrl = computed(() => {
+function buildCreatorUrl(): string {
   const base = String(import.meta.server ? config.internalApiBase : config.public.apiBase || '/api').replace(/\/+$/, '')
   const prefix = import.meta.server ? `${base}/api/v1/public/creators` : `${base}/v1/public/creators`
   return `${prefix}/${encodeURIComponent(creatorId.value)}`
-})
+}
 
-const { data: creatorRes } = await useFetch<ApiEnvelope<CreatorProfile>>(creatorUrl, {
-  key: () => `public-creator-${creatorId.value}`,
-  timeout: 4000,
-  retry: 0
-})
+const { data: creatorRes, pending: creatorPending } = await useAsyncData<ApiEnvelope<CreatorProfile>>(
+  () => `public-creator-${creatorId.value}`,
+  () => $fetch<ApiEnvelope<CreatorProfile>>(buildCreatorUrl(), { timeout: 4000 }),
+  { watch: [creatorId] }
+)
 
 const profile = computed<CreatorProfile | null>(() => {
   const env = creatorRes.value
@@ -59,7 +59,7 @@ const profile = computed<CreatorProfile | null>(() => {
   return env.data
 })
 
-const notFound = computed(() => !profile.value)
+const notFound = computed(() => !creatorPending.value && !profile.value)
 
 const projects = computed<CreatorProjectItem[]>(() => profile.value?.items ?? [])
 
@@ -124,8 +124,8 @@ function formatNumber(n?: number) {
         <div class="creator-identity">
           <div class="creator-avatar" aria-hidden="true">{{ (profile.nickname || '?').slice(0, 1).toUpperCase() }}</div>
           <div class="min-w-0">
-            <h1 class="truncate text-[22px] font-black leading-tight text-[#222222]">{{ profile.nickname }}</h1>
-            <p class="fc-num mt-1 text-xs text-[#858585]">加入于 {{ joinedDate }}</p>
+            <h1 class="truncate text-[22px] font-bold leading-tight text-[#18181B]">{{ profile.nickname }}</h1>
+            <p class="fc-num mt-1 text-xs text-[#8A8A93]">{{ joinedDate }} 加入</p>
           </div>
         </div>
 
@@ -134,12 +134,12 @@ function formatNumber(n?: number) {
             <dt>公开作品</dt>
             <dd class="fc-num">{{ formatNumber(profile.public_project_count) }}</dd>
           </div>
-          <div class="creator-kpi">
-            <dt>累计浏览</dt>
+          <div v-if="profile.total_views > 0" class="creator-kpi">
+            <dt>浏览</dt>
             <dd class="fc-num">{{ formatNumber(profile.total_views) }}</dd>
           </div>
           <div class="creator-kpi">
-            <dt>累计被复刻</dt>
+            <dt>被复刻</dt>
             <dd class="fc-num">{{ formatNumber(profile.total_forks) }}</dd>
           </div>
         </dl>
@@ -147,65 +147,17 @@ function formatNumber(n?: number) {
 
       <section class="creator-projects" aria-label="公开作品">
         <div class="creator-section-head">
-          <h2 class="text-base font-black text-[#222222]">公开作品</h2>
-          <span class="fc-num text-xs text-[#858585]">共 {{ projects.length }} 个</span>
+          <h2 class="text-base font-bold text-[#18181B]">公开作品</h2>
+          <span class="fc-num text-xs text-[#8A8A93]">共 {{ projects.length }} 个</span>
         </div>
 
         <div v-if="projects.length" class="creator-grid">
-          <NuxtLink
+          <ProjectCard
             v-for="item in projects"
             :key="item.id || item.slug"
-            :to="`/p/${item.slug}`"
-            class="fc-card creator-card group flex flex-col"
-          >
-            <div v-if="item.cover_image_url" class="creator-cover">
-              <img
-                :src="item.cover_image_url"
-                :alt="item.title"
-                width="315"
-                height="210"
-                loading="lazy"
-                decoding="async"
-                class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
-              />
-              <span v-if="item.is_verified" class="fc-badge absolute right-2 top-2 bg-[#FA5C5C] text-white">
-                ✓ 实测对比
-              </span>
-            </div>
-
-            <div class="flex flex-1 flex-col gap-1.5 p-3">
-              <div class="flex items-center gap-1.5">
-                <span class="fc-badge border border-[#E2E2E2] bg-[#F7F7F7] text-[#606060]">
-                  {{ categoryLabel(item.category) }}
-                </span>
-                <span v-if="item.is_verified && !item.cover_image_url" class="fc-badge bg-[#FA5C5C] text-white">
-                  ✓ 实测对比
-                </span>
-              </div>
-
-              <h3 class="line-clamp-2 text-[14.5px] font-extrabold leading-snug text-[#222222] transition-colors group-hover:text-[#FA5C5C]">
-                {{ item.title }}
-              </h3>
-              <p class="line-clamp-2 text-xs leading-relaxed text-[#606060]">{{ item.summary }}</p>
-
-              <div class="flex min-h-[18px] flex-wrap items-center gap-1">
-                <span
-                  v-for="tag in visibleTags(item)"
-                  :key="tag"
-                  class="inline-flex items-center rounded-[3px] bg-[#F4F4F4] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#606060]"
-                >
-                  #{{ tag }}
-                </span>
-              </div>
-
-              <div class="mt-auto flex items-center justify-between gap-2 pt-2">
-                <ModelCostBadge :model-name="item.primary_model || ''" :cost="item.primary_cost_cny ?? null" />
-                <span class="fc-num text-[11.5px] text-[#858585]">
-                  浏览 {{ formatNumber(item.view_count) }} · Fork {{ formatNumber(item.fork_count) }}
-                </span>
-              </div>
-            </div>
-          </NuxtLink>
+            :item="item"
+            :hide-author="true"
+          />
         </div>
 
         <div v-else class="fc-card creator-empty">
@@ -220,12 +172,12 @@ function formatNumber(n?: number) {
 <style scoped>
 .creator-page {
   width: 100%;
-  max-width: 1160px;
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 24px 16px 48px;
+  padding: 28px 24px 48px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
 }
 
 .creator-notfound {
@@ -243,8 +195,8 @@ function formatNumber(n?: number) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 18px 28px;
-  padding: 20px 22px;
+  gap: 20px 32px;
+  padding: 24px 28px;
 }
 
 .creator-identity {
@@ -262,45 +214,41 @@ function formatNumber(n?: number) {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: #fa5c5c;
+  background: #18181b;
   color: #ffffff;
-  font-size: 22px;
-  font-weight: 900;
+  font-size: 20px;
+  font-weight: 700;
 }
 
 .creator-kpis {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 28px;
   margin: 0;
 }
 
 .creator-kpi {
-  min-width: 108px;
-  padding: 10px 14px;
-  border: 1px solid #e8e8e8;
-  border-radius: 3px;
-  background: #fafafa;
+  min-width: 72px;
 }
 
 .creator-kpi dt {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #858585;
+  font-size: 12px;
+  font-weight: 500;
+  color: #8a8a93;
 }
 
 .creator-kpi dd {
   margin: 4px 0 0;
-  font-size: 20px;
-  font-weight: 900;
+  font-size: 22px;
+  font-weight: 700;
   line-height: 1.1;
-  color: #222222;
+  color: #18181b;
 }
 
 .creator-projects {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .creator-section-head {
@@ -312,8 +260,8 @@ function formatNumber(n?: number) {
 
 .creator-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 20px;
   min-width: 0;
 }
 

@@ -46,11 +46,11 @@ export default defineNuxtConfig({
   },
 
   routeRules: {
-    // 1. 强 SEO 公开流量页：100% 真 SSR + 短期 SWR 缓存
-    '/': { ssr: true, swr: 60 },
-    '/explore/**': { ssr: true, swr: 60 },
-    '/p/**': { ssr: true, swr: 30 },
-    '/u/**': { ssr: true, swr: 30 },
+    // 1. 强 SEO 公开流量页：100% 真 SSR（禁用 swr 避免 Nitro 将 __NUXT_DATA__ 剥离为 404 的 /_payload.json）
+    '/': { ssr: true },
+    '/explore/**': { ssr: true },
+    '/p/**': { ssr: true },
+    '/u/**': { ssr: true },
 
     // 2. 强交互登录态工作台：关闭 SSR（退化为纯 Vue 3 SPA）
     '/studio/**': { ssr: false },

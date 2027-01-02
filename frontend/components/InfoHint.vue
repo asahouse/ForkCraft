@@ -108,8 +108,8 @@ onBeforeUnmount(() => {
       ref="panelRef"
       role="tooltip"
       :class="[
-        'absolute top-full z-50 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-[4px] border border-[#E2E2E2] bg-white px-3 py-2.5 text-xs font-normal leading-relaxed text-[#555555] shadow-[0_6px_20px_rgba(0,0,0,0.08)]',
-        alignClass
+        'pointer-events-none absolute left-full top-1/2 z-50 ml-2 w-64 max-w-[calc(100vw-2rem)] -translate-y-1/2 rounded-[6px] border border-black/[0.08] bg-[#18181B] px-3 py-2 text-xs font-normal leading-relaxed text-white/95 shadow-[0_8px_24px_rgba(24,24,27,0.18)]',
+        align === 'right' ? '!left-auto right-0 !top-full !ml-0 mt-2 !translate-y-0' : ''
       ]"
       :style="shift ? { marginLeft: `${shift}px` } : undefined"
     >

@@ -457,27 +457,26 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1440px] px-5 py-6">
-    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <div class="flex flex-wrap items-center gap-2">
-          <h1 class="text-xl font-black text-[#222222]">对比实验室</h1>
-          <span class="fc-badge fc-num bg-[#F4F4F4] text-[#606060]">{{ branchLabel }}</span>
-          <InfoHint text="从任意历史轮次分叉，裁剪冗余上下文后并发运行最多 3 个模型并排对比效果与花费。" />
-        </div>
+  <div class="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+    <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <h1 class="text-xl font-bold tracking-tight text-[#18181B]">对比实验室</h1>
+        <span
+          v-if="branchLabel && branchLabel !== 'compare-v1' && branchLabel !== 'main'"
+          class="fc-badge bg-[#F2F1ED] text-[#52525B]"
+        >{{ branchLabel }}</span>
+        <InfoHint text="从任意历史轮次分叉，裁剪冗余上下文后并发运行最多 3 个模型并排对比效果与花费。" />
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button type="button" class="fc-btn fc-btn-secondary fc-btn-sm" @click="battleOpen = true">
           导出战报
         </button>
         <button type="button" class="fc-btn fc-btn-secondary fc-btn-sm" :disabled="judging || replay.isStreaming.value" @click="handleJudge">
-          {{ judging ? '评分中…' : 'AI 5 维评分' }}
+          {{ judging ? '评分中…' : 'AI 评分' }}
         </button>
         <button type="button" class="fc-btn fc-btn-secondary fc-btn-sm" :disabled="replay.isStreaming.value" @click="handleCompress">
-          一键压缩为单轮
+          压缩提示词
         </button>
-        <NuxtLink to="/settings" class="fc-btn fc-btn-secondary fc-btn-sm">配置我的 API Key</NuxtLink>
-        <NuxtLink to="/" class="fc-btn fc-btn-secondary fc-btn-sm">返回发现页</NuxtLink>
       </div>
     </div>
 
@@ -534,7 +533,7 @@ onMounted(async () => {
                 :key="opt.id"
                 type="button"
                 class="fc-btn fc-btn-sm"
-                :class="selectedModelIds.includes(opt.id) ? '!border-[#FA5C5C] !bg-[#FFF0F0] !text-[#FA5C5C]' : ''"
+                :class="selectedModelIds.includes(opt.id) ? '!border-[#E5484D] !bg-[#FFF1F2] !text-[#E5484D]' : 'fc-btn-secondary'"
                 :disabled="replay.isStreaming.value"
                 @click="toggleModel(opt.id)"
               >
@@ -557,10 +556,10 @@ onMounted(async () => {
               <button
                 v-if="!replay.isStreaming.value"
                 type="button"
-                class="fc-btn fc-btn-primary fc-btn-sm"
+                class="fc-btn fc-btn-primary fc-btn-sm px-4"
                 @click="runCompare"
               >
-                并发运行
+                开始对比
               </button>
               <button
                 v-else
@@ -573,46 +572,46 @@ onMounted(async () => {
             </div>
           </div>
 
-          <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2 text-[11px]">
+          <div class="fc-subpanel mb-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[11px]">
             <div class="flex flex-wrap items-center gap-1.5">
-              <span class="font-semibold text-[#606060]">上下文锚定：</span>
+              <span class="font-semibold text-[#52525B]">上下文范围</span>
               <button
                 v-for="mode in [
                   { id: 'full', label: '承接全文' },
-                  { id: 'recent2', label: '仅保留最近 2 轮' },
-                  { id: 'fresh', label: '从零重放' }
+                  { id: 'recent2', label: '最近 2 轮' },
+                  { id: 'fresh', label: '从零开始' }
                 ]"
                 :key="mode.id"
                 type="button"
-                class="rounded-[3px] border px-2 py-0.5 transition-colors"
+                class="rounded-[5px] px-2.5 py-0.5 transition-colors"
                 :class="anchorMode === mode.id
-                  ? 'border-[#FA5C5C] bg-[#FFF0F0] font-semibold text-[#FA5C5C]'
-                  : 'border-[#DCDCDC] bg-white text-[#606060] hover:bg-[#F4F4F4]'"
+                  ? 'bg-white font-semibold text-[#18181B] shadow-sm'
+                  : 'text-[#52525B] hover:text-[#18181B]'"
                 :disabled="replay.isStreaming.value"
                 @click="anchorMode = mode.id as any"
               >
                 {{ mode.label }}
               </button>
             </div>
-            <div class="flex flex-wrap items-center gap-2 text-[#606060]">
-              <span v-if="billingMode === 'byok'" class="rounded-[3px] bg-[#ECFDF5] px-1.5 py-0.5 font-medium text-[#166534]">
-                走自有密钥，不扣平台积分
+            <div class="flex flex-wrap items-center gap-2 text-[#52525B]">
+              <span v-if="billingMode === 'byok'" class="rounded-[4px] bg-[#ECFDF5] px-1.5 py-0.5 font-medium text-[#15803D]">
+                自有密钥（不扣积分）
               </span>
               <span class="fc-num">
-                本轮携带 <strong>{{ activeContextStats.keptCount }}/{{ activeContextStats.totalCount }}</strong> 个历史节点 · 约 <strong>~{{ activeContextStats.totalTokens }}</strong> tokens
+                携带 <strong>{{ activeContextStats.keptCount }}/{{ activeContextStats.totalCount }}</strong> 轮，约 <strong>{{ activeContextStats.totalTokens }}</strong> Token
               </span>
             </div>
           </div>
 
-          <label class="block text-xs font-bold text-[#222222]" for="studio-prompt">
+          <label class="block text-xs font-semibold text-[#18181B]" for="studio-prompt">
             本轮提示词
           </label>
           <textarea
             id="studio-prompt"
             v-model="promptText"
-            rows="4"
+            rows="3"
             class="fc-textarea mt-1.5 w-full"
-            placeholder="输入要让多个模型同时对比执行的提示词..."
+            placeholder="输入想让多个模型同时执行的提示词…"
             :disabled="replay.isStreaming.value"
           ></textarea>
         </section>

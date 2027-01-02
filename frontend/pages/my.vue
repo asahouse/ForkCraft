@@ -314,42 +314,38 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
-    <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+  <div class="mx-auto w-full max-w-7xl px-4 py-7 sm:px-6 lg:px-8">
+    <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2">
-        <h1 class="text-xl font-black text-[#222222]">我的作品</h1>
+        <h1 class="text-2xl font-bold tracking-tight text-[#18181B]">我的作品</h1>
         <InfoHint text="管理公开作品、仅链接可见页面、私密草稿与收藏列表。" />
-      </div>
-      <div class="flex min-w-0 flex-wrap items-center gap-2">
-        <NuxtLink to="/settings" class="fc-btn fc-btn-secondary fc-btn-sm">账号与密钥</NuxtLink>
-        <NuxtLink to="/import" class="fc-btn fc-btn-primary fc-btn-sm">上传新作品</NuxtLink>
       </div>
     </div>
 
     <div
       v-if="authLoaded && !authUser"
-      class="fc-card p-8 text-center"
+      class="fc-card mx-auto max-w-md p-8 text-center"
     >
-      <p class="text-sm font-semibold text-[#222222]">登录后即可查看和管理你的全部作品</p>
-      <p class="mt-1 text-xs text-[#606060]">默认私密保存，公开前可随时检查与编辑。</p>
-      <button type="button" class="fc-btn fc-btn-primary mt-4 px-4 py-2 text-xs" @click="openAuthModal">
-        立即登录 / 注册
+      <p class="text-sm font-semibold text-[#18181B]">登录后管理你的作品与收藏</p>
+      <p class="mt-1.5 text-xs text-[#71717A]">上传的对话默认私密保存，随时可编辑或公开。</p>
+      <button type="button" class="fc-btn fc-btn-primary mt-5 px-5 py-2 text-xs" @click="openAuthModal">
+        登录 / 注册
       </button>
     </div>
 
     <template v-else>
-      <div class="mb-4 grid grid-cols-3 gap-3">
-        <div class="fc-card min-w-0 px-3 py-2.5">
-          <p class="truncate text-[11px] font-semibold text-[#858585]">公开作品</p>
-          <p class="fc-num mt-1 text-lg font-black leading-none text-[#222222]">{{ stats.public_count }}</p>
+      <div class="fc-card mb-5 grid grid-cols-3 divide-x divide-black/[0.06] py-3.5">
+        <div class="min-w-0 px-4 sm:px-6">
+          <p class="truncate text-xs text-[#8A8A93]">公开作品</p>
+          <p class="fc-num mt-1 text-xl font-bold leading-none text-[#18181B]">{{ stats.public_count }}</p>
         </div>
-        <div class="fc-card min-w-0 px-3 py-2.5">
-          <p class="truncate text-[11px] font-semibold text-[#858585]">累计浏览</p>
-          <p class="fc-num mt-1 text-lg font-black leading-none text-[#222222]">{{ stats.total_views }}</p>
+        <div class="min-w-0 px-4 sm:px-6">
+          <p class="truncate text-xs text-[#8A8A93]">累计浏览</p>
+          <p class="fc-num mt-1 text-xl font-bold leading-none text-[#18181B]">{{ stats.total_views }}</p>
         </div>
-        <div class="fc-card min-w-0 px-3 py-2.5">
-          <p class="truncate text-[11px] font-semibold text-[#858585]">累计被复刻</p>
-          <p class="fc-num mt-1 text-lg font-black leading-none text-[#222222]">{{ stats.total_forks }}</p>
+        <div class="min-w-0 px-4 sm:px-6">
+          <p class="truncate text-xs text-[#8A8A93]">累计被复刻</p>
+          <p class="fc-num mt-1 text-xl font-bold leading-none text-[#18181B]">{{ stats.total_forks }}</p>
         </div>
       </div>
 

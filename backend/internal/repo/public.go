@@ -49,6 +49,7 @@ type ExploreItem struct {
 	HasCompare     bool     `json:"has_compare"`
 	Excerpt        string   `json:"excerpt"`
 	Models         []string `json:"models,omitempty"`
+	AuthorName     string   `json:"author_name,omitempty"`
 }
 
 // ExploreResult is the paginated explore payload.
@@ -227,8 +228,10 @@ const exploreItemSQL = `SELECT p.id::text, p.slug, p.title, COALESCE(p.summary, 
 	            WHERE n4.project_id = p.id
 	              AND n4.model_name IS NOT NULL
 	              AND n4.model_name <> ''
-	       ), '{}'::text[])
+	       ), '{}'::text[]),
+	       COALESCE(u.nickname, '')
 	FROM projects p
+	LEFT JOIN users u ON u.id = p.owner_id
 	LEFT JOIN LATERAL (
 	    SELECT n.model_name, n.est_cost_cny
 	      FROM conversation_nodes n
@@ -292,7 +295,7 @@ func ListExplore(ctx context.Context, pool *db.Pool, filter ExploreFilter) (*Exp
 			&item.CoverImageURL, &item.IsVerified, &item.ViewCount, &item.ForkCount,
 			&item.PrimaryModel, &item.PrimaryCostCNY,
 			&item.HasHTML, &item.HasDoc, &item.HasCompare,
-			&excerptRaw, &item.Models,
+			&excerptRaw, &item.Models, &item.AuthorName,
 		); err != nil {
 			return nil, err
 		}
@@ -370,7 +373,7 @@ func GetPublicCreator(ctx context.Context, pool *db.Pool, creatorID string) (*Cr
 			&item.CoverImageURL, &item.IsVerified, &item.ViewCount, &item.ForkCount,
 			&item.PrimaryModel, &item.PrimaryCostCNY,
 			&item.HasHTML, &item.HasDoc, &item.HasCompare,
-			&excerptRaw, &item.Models,
+			&excerptRaw, &item.Models, &item.AuthorName,
 		); err != nil {
 			return nil, err
 		}

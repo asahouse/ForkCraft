@@ -19,10 +19,13 @@ const props = withDefaults(
 const brand = computed(() => resolveModelBrand(props.modelName))
 const costText = computed(() => {
   if (!props.showCost || props.cost === null || props.cost === undefined) return ''
-  return formatCostCny(props.cost)
+  const num = Number(props.cost)
+  if (!Number.isFinite(num) || num <= 0) return ''
+  return formatCostCny(num)
 })
+const showBrandLabel = computed(() => !costText.value && props.size === 'md')
 const tooltip = computed(() => {
-  if (!props.showCost || props.cost === null || props.cost === undefined) {
+  if (!props.showCost || props.cost === null || props.cost === undefined || Number(props.cost) <= 0) {
     return buildModelTooltip(props.modelName)
   }
   return buildModelTooltip(props.modelName, props.cost)
@@ -32,7 +35,10 @@ const tooltip = computed(() => {
 <template>
   <span
     class="fc-model-badge fc-num"
-    :class="size === 'md' ? 'fc-model-badge-md' : 'fc-model-badge-sm'"
+    :class="[
+      size === 'md' ? 'fc-model-badge-md' : 'fc-model-badge-sm',
+      !costText && !showBrandLabel ? 'fc-model-badge-icon-only' : ''
+    ]"
     tabindex="0"
     role="img"
     :aria-label="tooltip"
@@ -47,6 +53,7 @@ const tooltip = computed(() => {
       decoding="async"
     />
     <span v-if="costText" class="fc-model-cost">{{ costText }}</span>
+    <span v-else-if="showBrandLabel" class="fc-model-name">{{ brand.label }}</span>
     <span class="fc-model-tooltip" role="tooltip">{{ tooltip }}</span>
   </span>
 </template>
@@ -56,11 +63,11 @@ const tooltip = computed(() => {
   position: relative;
   display: inline-flex;
   align-items: center;
-  border: 1px solid #e2e4e9;
-  border-radius: 3px;
-  background: #f4f5f7;
-  color: #222222;
-  font-weight: 700;
+  border: 1px solid rgba(24, 24, 27, 0.07);
+  border-radius: 5px;
+  background: #f4f3ef;
+  color: #27272a;
+  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
   flex-shrink: 0;
@@ -78,6 +85,15 @@ const tooltip = computed(() => {
   gap: 5px;
   padding: 3px 8px 3px 3px;
   font-size: 12px;
+}
+
+.fc-model-badge-icon-only {
+  padding: 2px;
+}
+
+.fc-model-name {
+  font-weight: 600;
+  color: #3f3f46;
 }
 
 .fc-model-badge:focus-visible {

@@ -697,7 +697,8 @@ function useSample() {
   emit('analyze', {
     content: sampleDialogue,
     fileName: '3d-solar-system-sample.md',
-    sourceKind: 'sample'
+    sourceKind: 'sample',
+    titleHint: '3D 太阳系交互网页'
   })
 }
 </script>
@@ -814,8 +815,8 @@ function useSample() {
           </span>
         </div>
 
-        <p class="text-[11px] leading-relaxed text-[#8A8A8A] sm:text-xs">
-          支持最大 20MB · 仅在当前浏览器内存解析，提交前绝不上传服务器
+        <p class="text-xs leading-relaxed text-[#8A8A93]">
+          最大 20MB，文件仅在当前浏览器内存解析
         </p>
 
         <input
@@ -1095,7 +1096,8 @@ function useSample() {
     </div>
 
     <div class="mt-5 flex flex-wrap items-center justify-between gap-3">
-      <p class="min-w-0 flex-1 text-[11px] leading-relaxed text-[#8A8A8A]">{{ activeModeHint }}</p>
+      <p v-if="activeMode !== 'file'" class="min-w-0 flex-1 text-[11px] leading-relaxed text-[#8A8A93]">{{ activeModeHint }}</p>
+      <span v-else class="text-xs text-[#8A8A93]">手头没有现成文件？</span>
       <button
         type="button"
         class="fc-btn fc-btn-sm fc-btn-secondary shrink-0"
@@ -1105,16 +1107,16 @@ function useSample() {
       </button>
     </div>
 
-    <div class="mt-6 border-t border-[#EFEFEF] pt-5">
-      <p class="text-xs font-semibold text-[#606060]">支持自动识别主流 AI 平台导出与分享</p>
+    <div v-if="activeMode !== 'link'" class="mt-6 border-t border-black/[0.06] pt-5">
+      <p class="text-xs font-semibold text-[#52525B]">支持自动识别主流平台导出</p>
       <div class="mt-3 space-y-3">
         <div v-for="group in trustGroups" :key="group.key" class="min-w-0">
-          <p class="text-[11px] font-semibold text-[#8A8A8A]">{{ group.title }}</p>
+          <p class="text-[11px] font-medium text-[#8A8A93]">{{ group.title }}</p>
           <div class="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-2">
             <span
               v-for="platform in group.items"
               :key="platform.id"
-              class="inline-flex items-center gap-1.5 text-xs text-[#606060]"
+              class="inline-flex items-center gap-1.5 text-xs text-[#52525B]"
             >
               <img
                 :src="platform.iconUrl"

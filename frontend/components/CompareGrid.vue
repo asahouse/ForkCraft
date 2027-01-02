@@ -39,6 +39,21 @@ const VIEW_TABS: Array<{ key: ViewMode; label: string; hint: string }> = [
   { key: 'text', label: '文字评述', hint: '查看模型输出的方案说明与修改思路' }
 ]
 
+const MODEL_DISPLAY_MAP: Record<string, string> = {
+  'deepseek-ai/DeepSeek-V3': 'DeepSeek-V3',
+  'qwen-max': 'Qwen-Max',
+  'doubao-1-5-pro-32k-250115': 'Doubao-1.5-Pro',
+  'custom-model': '自备模型'
+}
+
+function displayModelName(name: string): string {
+  const raw = (name || '').trim()
+  if (!raw) return '未命名模型'
+  if (MODEL_DISPLAY_MAP[raw]) return MODEL_DISPLAY_MAP[raw]
+  const slashIdx = raw.lastIndexOf('/')
+  return slashIdx >= 0 ? raw.slice(slashIdx + 1) : raw
+}
+
 const gridClass = computed(() => {
   if (props.slots.length <= 1) return 'grid-cols-1'
   if (props.slots.length === 2) return 'grid-cols-1 lg:grid-cols-2'
@@ -103,11 +118,11 @@ function reasoningLength(slot: CompareSlot): number {
 }
 
 function placeholderText(slot: CompareSlot): string {
-  if (slot.status === 'idle') return '点击顶部「并发运行」后，这里会实时显示生成过程与作品预览。'
+  if (slot.status === 'idle') return '点击上方「开始对比」，这里会实时呈现生成结果。'
   if (slot.status === 'queued') return '排队中，即将开始生成…'
-  if (slot.status === 'streaming') return '模型正在生成，请稍候…'
+  if (slot.status === 'streaming') return '正在生成，请稍候…'
   if (slot.status === 'error') return '本次未返回可用内容，请查看上方提示后重试。'
-  if (slot.status === 'stopped') return '已停止生成，已生成的内容会保留在这里。'
+  if (slot.status === 'stopped') return '已停止生成，已输出的内容保留在这里。'
   return '暂无内容'
 }
 
@@ -264,32 +279,35 @@ function diffSign(row: DiffRow): string {
       </p>
     </div>
 
-    <div v-if="slots.length === 0" class="px-4 py-12 text-center text-xs leading-relaxed text-[#858585]">
-      请先在上方勾选 2–3 个模型，点击「并发运行」后将在此并排展示各自的作品效果、源码差异与文字说明。
+    <div v-if="slots.length === 0" class="px-4 py-12 text-center text-xs leading-relaxed text-[#8A8A93]">
+      在上方勾选 2–3 个模型，点击「开始对比」即可并排查看效果、源码差异与文字说明。
     </div>
 
     <div v-else class="grid gap-4 p-4" :class="gridClass">
       <article
         v-for="slot in slots"
         :key="slot.slot_id"
-        class="min-w-0 flex flex-col overflow-hidden rounded-[3px] border border-[#E8E8E8] bg-white"
+        class="min-w-0 flex flex-col overflow-hidden rounded-[8px] border border-black/[0.07] bg-white"
       >
-        <header class="border-b border-[#E8E8E8] bg-[#FAFAFA] px-3 py-3">
+        <header class="border-b border-black/[0.06] bg-[#FAF9F6] px-3.5 py-3">
           <div class="flex flex-wrap items-center gap-1.5">
             <ModelCostBadge
               :model-name="slot.model_name"
               :cost="slot.metrics ? slot.metrics.est_cost_cny : null"
-              size="md"
+              size="sm"
             />
+            <span class="min-w-0 truncate text-xs font-semibold text-[#18181B]" :title="slot.model_name">
+              {{ displayModelName(slot.model_name) }}
+            </span>
             <span
               v-if="isCheapest(slot)"
-              class="fc-badge bg-[#ECFDF5] px-1.5 text-[10px] font-bold text-[#166534]"
+              class="fc-badge bg-[#ECFDF5] px-1.5 text-[10px] font-semibold text-[#15803D]"
             >
-              最低成本
+              成本最低
             </span>
             <span
               v-if="isFastest(slot)"
-              class="fc-badge bg-[#FFF1F1] px-1.5 text-[10px] font-bold text-[#FA5C5C]"
+              class="fc-badge bg-[#FFF1F2] px-1.5 text-[10px] font-semibold text-[#E5484D]"
             >
               最快
             </span>
@@ -302,29 +320,26 @@ function diffSign(row: DiffRow): string {
             </span>
           </div>
 
-          <p class="fc-num mt-2 truncate text-xs font-semibold text-[#222222]" :title="slot.model_name">
-            {{ slot.model_name }}
-          </p>
-          <p class="mt-0.5 text-[11px] text-[#858585]">
-            {{ slot.provider_label }} · {{ slot.slot_id }}
+          <p class="mt-1 text-[11px] text-[#8A8A93]">
+            {{ slot.provider_label }}
           </p>
 
-          <dl class="mt-2.5 grid grid-cols-3 gap-2 text-[11px]">
-            <div class="rounded-[3px] bg-white px-2 py-1.5 ring-1 ring-[#EDEDED]">
-              <dt class="text-[10px] text-[#A3A3A3]">首字耗时</dt>
-              <dd class="fc-num mt-0.5 font-semibold text-[#222222]">
+          <dl v-if="slot.metrics" class="mt-3 grid grid-cols-3 gap-2 text-[11px]">
+            <div class="rounded-[5px] bg-white px-2.5 py-1.5">
+              <dt class="text-[10px] text-[#8A8A93]">首字</dt>
+              <dd class="fc-num mt-0.5 font-semibold text-[#18181B]">
                 {{ formatDuration(slot.metrics?.ttft_ms ?? null) }}
               </dd>
             </div>
-            <div class="rounded-[3px] bg-white px-2 py-1.5 ring-1 ring-[#EDEDED]">
-              <dt class="text-[10px] text-[#A3A3A3]">总耗时</dt>
-              <dd class="fc-num mt-0.5 font-semibold text-[#222222]">
+            <div class="rounded-[5px] bg-white px-2.5 py-1.5">
+              <dt class="text-[10px] text-[#8A8A93]">总耗时</dt>
+              <dd class="fc-num mt-0.5 font-semibold text-[#18181B]">
                 {{ formatDuration(slot.metrics?.latency_ms ?? null) }}
               </dd>
             </div>
-            <div class="rounded-[3px] bg-white px-2 py-1.5 ring-1 ring-[#EDEDED]">
-              <dt class="text-[10px] text-[#A3A3A3]">Token 入/出</dt>
-              <dd class="fc-num mt-0.5 font-semibold text-[#222222]">{{ formatTokens(slot) }}</dd>
+            <div class="rounded-[5px] bg-white px-2.5 py-1.5">
+              <dt class="text-[10px] text-[#8A8A93]">Token</dt>
+              <dd class="fc-num mt-0.5 font-semibold text-[#18181B]">{{ formatTokens(slot) }}</dd>
             </div>
           </dl>
 
@@ -350,8 +365,8 @@ function diffSign(row: DiffRow): string {
             <SandboxFrame
               v-if="canRenderPreview(slot) && slot.artifact"
               :src="slot.artifact.sandbox_url"
-              :caption="slot.model_name"
-              :title="`${slot.model_name} 作品在线预览`"
+              :caption="displayModelName(slot.model_name)"
+              :title="`${displayModelName(slot.model_name)} 作品在线预览`"
             />
             <div
               v-else-if="hasBlockedArtifact(slot)"
@@ -395,7 +410,7 @@ function diffSign(row: DiffRow): string {
             <div class="overflow-hidden rounded-[3px] border border-[#EDEDED]">
               <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#EDEDED] bg-[#FAFAFA] px-2.5 py-1.5 text-[10.5px] text-[#858585]">
                 <span>
-                  {{ slot.slot_id === slots[0]?.slot_id ? '基准列（首列模型输出）' : `与 ${slots[0]?.model_name || '首列'} 逐行对比` }}
+                  {{ slot.slot_id === slots[0]?.slot_id ? '基准列（首列模型输出）' : `与 ${displayModelName(slots[0]?.model_name || '') || '首列'} 逐行对比` }}
                 </span>
                 <span v-if="slot.status === 'streaming'" class="text-[#FA5C5C]">生成中，对比结果每 0.3 秒刷新</span>
               </div>
@@ -455,18 +470,18 @@ function diffSign(row: DiffRow): string {
           </template>
         </div>
 
-        <footer class="flex flex-wrap items-center justify-between gap-2 border-t border-[#E8E8E8] bg-[#FAFAFA] px-3 py-2 text-[10.5px] text-[#858585]">
-          <span>
-            当前视图：{{ VIEW_TABS.find((tab) => tab.key === viewMode)?.label }}
-          </span>
+        <footer
+          v-if="slot.artifact || slot.status === 'done' || slot.metrics?.model_filing_no"
+          class="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] bg-[#FAF9F6] px-3.5 py-2 text-[10.5px] text-[#8A8A93]"
+        >
           <span v-if="slot.artifact" class="fc-num">
-            产物类型：{{ slot.artifact.artifact_type }}
+            已生成 {{ slot.artifact.artifact_type.toUpperCase() }} 产物
           </span>
-          <span v-else-if="slot.status === 'done'" class="fc-num">
-            未提取到可运行产物
+          <span v-else-if="slot.status === 'done'">
+            纯文本结果
           </span>
-          <span v-if="slot.metrics?.model_filing_no" class="fc-num w-full truncate text-[10px] text-[#A3A3A3]">
-            备案信息：{{ slot.metrics.model_filing_no }}
+          <span v-if="slot.metrics?.model_filing_no" class="fc-num truncate text-[10px] text-[#A1A1AA]">
+            {{ slot.metrics.model_filing_no }}
           </span>
         </footer>
       </article>

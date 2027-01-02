@@ -127,6 +127,11 @@ const closeIcon = ['M6 6l12 12', 'M18 6L6 18']
 const drawerOpen = ref(false)
 const sidebarMode = ref<'auto' | 'expanded' | 'collapsed'>('auto')
 const viewportStage = ref<'full' | 'rail' | 'hidden'>('full')
+const showAllModels = ref(false)
+
+const PRIMARY_MODEL_KEYS = new Set(['deepseek', 'qwen', 'doubao', 'kimi', 'zhipu', 'minimax', 'openai', 'claude'])
+const featuredBrands = computed(() => MODEL_BRANDS.filter((b) => PRIMARY_MODEL_KEYS.has(b.key)))
+const sidebarBrands = computed(() => (showAllModels.value ? MODEL_BRANDS : featuredBrands.value))
 
 function updateViewportStage() {
   const baseWidth = window.screen?.availWidth || window.screen?.width || 1440
@@ -234,7 +239,7 @@ const activeModelQuery = computed(() => {
   return MODEL_QUERY_ALIASES[activeModel.value] || activeModel.value
 })
 
-const exploreUrl = computed(() => {
+function buildExploreUrl(): string {
   const base = String(import.meta.server ? config.internalApiBase : config.public.apiBase || '/api').replace(/\/+$/, '')
   const prefix = import.meta.server ? `${base}/api/v1/public/explore` : `${base}/v1/public/explore`
   const params = new URLSearchParams()
@@ -246,19 +251,19 @@ const exploreUrl = computed(() => {
   if (activeTag.value) params.set('tag', activeTag.value)
   if (appliedQuery.value) params.set('q', appliedQuery.value)
   return `${prefix}?${params.toString()}`
-})
+}
 
 const {
   data: exploreRes,
   error: exploreError,
   pending: explorePending
-} = await useFetch<ApiEnvelope<ExplorePayload | ExploreProject[]>>(exploreUrl, {
-  key: 'public-explore',
-  watch: [exploreUrl],
-  timeout: 3000,
-  lazy: false,
-  retry: 0
-})
+} = await useAsyncData<ApiEnvelope<ExplorePayload | ExploreProject[]>>(
+  'public-explore',
+  () => $fetch<ApiEnvelope<ExplorePayload | ExploreProject[]>>(buildExploreUrl(), { timeout: 3000 }),
+  {
+    watch: [currentPage, activeCategory, activeModelQuery, sortBy, activeTag, appliedQuery]
+  }
+)
 
 const remotePayload = computed<ExplorePayload | null>(() => {
   const payload = exploreRes.value?.data
@@ -538,16 +543,16 @@ function resetFilters() {
 const ogImage = new URL('/covers/solar-system.svg', requestUrl.origin).toString()
 
 useSeoMeta({
-  title: '发现作品 — ForkCraft 复刻工坊｜可运行、可分叉的 AI 作品墙',
+  title: '发现作品 — ForkCraft 复刻工坊',
   description:
-    '浏览可在线运行的 AI 生成网页、可视化大屏与结构化商业研报，查看实测模型与单次花费，一键 Fork 换模型复现对比。',
-  ogTitle: 'ForkCraft 复刻工坊 — 发现可运行、可分叉的 AI 作品',
-  ogDescription: '在线运行 AI 生成网页与研报，查看实测模型与单次花费，一键分叉并跨模型对比。',
+    '浏览公开分享的 AI 对话作品、交互网页与研报，一键复刻并跨模型对比效果。',
+  ogTitle: '发现作品 — ForkCraft 复刻工坊',
+  ogDescription: '浏览公开分享的 AI 对话作品、交互网页与研报，一键复刻并跨模型对比。',
   ogImage,
   ogType: 'website',
   twitterCard: 'summary_large_image',
-  twitterTitle: 'ForkCraft 复刻工坊 — 发现可运行、可分叉的 AI 作品',
-  twitterDescription: '在线运行 AI 生成网页与研报，查看实测模型与单次花费。',
+  twitterTitle: '发现作品 — ForkCraft 复刻工坊',
+  twitterDescription: '浏览公开分享的 AI 对话作品、交互网页与研报。',
   robots: 'index,follow'
 })
 </script>
@@ -595,7 +600,7 @@ useSeoMeta({
         </div>
 
         <div class="fc-side-group">
-          <h3>实测模型</h3>
+          <h3>模型</h3>
           <ul class="fc-side-list">
             <li>
               <button
@@ -607,7 +612,7 @@ useSeoMeta({
                 <span>全部模型</span>
               </button>
             </li>
-            <li v-for="brand in MODEL_BRANDS" :key="brand.key">
+            <li v-for="brand in sidebarBrands" :key="brand.key">
               <button
                 type="button"
                 class="fc-side-item"
@@ -628,6 +633,14 @@ useSeoMeta({
               </button>
             </li>
           </ul>
+          <button
+            v-if="MODEL_BRANDS.length > featuredBrands.length"
+            type="button"
+            class="mt-1.5 px-2 py-1 text-[11.5px] font-medium text-[#71717A] transition-colors hover:text-[#18181B]"
+            @click="showAllModels = !showAllModels"
+          >
+            {{ showAllModels ? '收起更多模型' : `展开全部模型（${MODEL_BRANDS.length}）` }}
+          </button>
         </div>
 
         <div class="fc-side-group">
@@ -726,7 +739,7 @@ useSeoMeta({
               </svg>
             </button>
           </li>
-          <li v-for="brand in MODEL_BRANDS" :key="brand.key">
+          <li v-for="brand in featuredBrands" :key="brand.key">
             <button
               type="button"
               class="fc-rail-btn"
@@ -750,32 +763,28 @@ useSeoMeta({
 
       </aside>
 
-      <main class="fc-browse-main">
+      <div class="fc-browse-main">
         <div class="fc-browse-header">
           <div class="min-w-0">
             <div class="flex items-center gap-2">
-              <h1 class="text-[22px] font-black tracking-tight text-[#222222]">发现作品</h1>
-              <InfoHint text="浏览公开分享的 AI 对话作品，支持在线运行、溯源提示词与一键 Fork 对比。" />
+              <h1 class="text-[22px] font-bold tracking-tight text-[#18181B]">发现作品</h1>
+              <InfoHint text="浏览公开分享的 AI 对话作品，支持在线运行、查看对话过程与一键复刻对比。" />
             </div>
-            <p class="mt-1 text-xs text-[#858585]">
+            <p class="mt-1 text-xs text-[#8A8A93]">
               共 {{ totalItems }} 个作品
-              <template v-if="activeModelLabel"> · 模型：{{ activeModelLabel }}</template>
-              <template v-if="activeTag"> · 标签：{{ activeTag }}</template>
-              <template v-if="appliedQuery"> · 搜索：{{ appliedQuery }}</template>
+              <template v-if="activeModelLabel">，模型：{{ activeModelLabel }}</template>
+              <template v-if="activeTag">，标签：#{{ activeTag }}</template>
+              <template v-if="appliedQuery">，关键词：{{ appliedQuery }}</template>
             </p>
           </div>
-          <div class="flex items-center gap-2">
+          <div v-if="hasActiveFilter" class="flex items-center gap-2">
             <button
-              v-if="hasActiveFilter"
               type="button"
               class="fc-btn fc-btn-secondary px-3 py-1.5 text-xs"
               @click="resetFilters"
             >
-              重置筛选
+              清空筛选
             </button>
-            <NuxtLink to="/import" class="fc-btn fc-btn-primary px-3.5 py-1.5 text-xs">
-              上传我的作品
-            </NuxtLink>
           </div>
         </div>
 
@@ -847,120 +856,11 @@ useSeoMeta({
 
         <template v-if="displayedProjects.length">
           <div class="fc-work-grid" :class="{ 'fc-grid-pending': explorePending }">
-          <NuxtLink
-            v-for="(item, index) in displayedProjects"
-            :key="item.id || item.slug"
-            :to="`/p/${item.slug}`"
-            class="fc-card fc-work-card group flex flex-col"
-            :class="{ 'fc-work-card-no-cover': !hasCover(item) }"
-            :style="!hasCover(item) ? { '--card-accent': accentFor(item) } : undefined"
-          >
-            <template v-if="hasCover(item)">
-              <div class="relative aspect-[315/210] overflow-hidden rounded-t-[3px] bg-[#EAEAEA]">
-                <img
-                  :src="item.cover_image_url"
-                  :alt="item.title"
-                  width="315"
-                  height="210"
-                  loading="lazy"
-                  decoding="async"
-                  class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
-                />
-                <span
-                  v-if="item.is_verified"
-                  class="fc-badge absolute right-2 top-2 bg-[#FA5C5C] text-white shadow-[0_1px_2px_rgba(0,0,0,0.12)]"
-                >
-                  ✓ 实测对比
-                </span>
-              </div>
-
-              <div class="flex flex-1 flex-col gap-1 p-3">
-                <h2
-                  class="line-clamp-2 text-[14.5px] font-extrabold leading-snug text-[#222222] transition-colors group-hover:text-[#FA5C5C]"
-                >
-                  {{ item.title }}
-                </h2>
-                <p class="line-clamp-2 text-xs leading-relaxed text-[#606060]">{{ item.summary }}</p>
-
-                <div class="flex min-h-[18px] flex-wrap items-center gap-1">
-                  <span
-                    v-for="tag in visibleTags(item)"
-                    :key="tag"
-                    class="inline-flex items-center rounded-[3px] bg-[#F4F4F4] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#606060]"
-                  >
-                    #{{ tag }}
-                  </span>
-                </div>
-
-                <div class="mt-1.5 flex items-center gap-2 text-xs text-[#858585]">
-                  <ModelCostBadge :model-name="primaryModel(item)" :cost="primaryCost(item)" />
-                  <span class="truncate">{{ authorName(item) }}</span>
-                </div>
-
-                <div class="mt-auto flex items-center justify-between gap-2 pt-2">
-                  <span class="inline-flex shrink-0 items-center gap-1" aria-label="作品能力标识">
-                    <span
-                      v-for="cap in capabilities(item)"
-                      :key="cap.key"
-                      class="fc-cap-icon"
-                      :class="cap.on ? cap.onClass : 'fc-cap-off'"
-                      :title="cap.title"
-                      :aria-label="cap.title"
-                    >{{ cap.symbol }}</span>
-                  </span>
-                  <span class="fc-num text-[11.5px] text-[#858585]">Fork {{ item.fork_count || 0 }}</span>
-                </div>
-              </div>
-            </template>
-
-            <template v-else>
-              <div class="flex flex-1 flex-col gap-2.5 px-3.5 pb-3 pt-3.5">
-                <h2
-                  class="text-base font-black leading-[1.32] tracking-[-0.01em] text-[#222222] transition-colors group-hover:text-[#FA5C5C]"
-                >
-                  {{ item.title }}
-                </h2>
-
-                <div class="fc-excerpt-box flex flex-1 flex-col gap-1">
-                  <span class="text-[10.5px] font-extrabold uppercase tracking-[0.03em] text-[#858585]">
-                    {{ excerptLabel(item) }}
-                  </span>
-                  <p class="fc-excerpt-text line-clamp-4" :class="{ 'fc-excerpt-prompt': isPromptExcerpt(item) }">
-                    {{ excerptText(item) }}
-                  </p>
-                </div>
-
-                <div class="flex min-h-[18px] flex-wrap items-center gap-1">
-                  <span
-                    v-for="tag in visibleTags(item)"
-                    :key="tag"
-                    class="inline-flex items-center rounded-[3px] bg-[#F4F4F4] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#606060]"
-                  >
-                    #{{ tag }}
-                  </span>
-                </div>
-
-                <div class="flex items-center gap-2 text-xs text-[#858585]">
-                  <ModelCostBadge :model-name="primaryModel(item)" :cost="primaryCost(item)" />
-                  <span class="truncate">{{ authorName(item) }}</span>
-                </div>
-
-                <div class="flex items-center justify-between gap-2 pt-0.5">
-                  <span class="inline-flex shrink-0 items-center gap-1" aria-label="作品能力标识">
-                    <span
-                      v-for="cap in capabilities(item)"
-                      :key="cap.key"
-                      class="fc-cap-icon"
-                      :class="cap.on ? cap.onClass : 'fc-cap-off'"
-                      :title="cap.title"
-                      :aria-label="cap.title"
-                    >{{ cap.symbol }}</span>
-                  </span>
-                  <span class="fc-num text-[11.5px] text-[#858585]">Fork {{ item.fork_count || 0 }}</span>
-                </div>
-              </div>
-            </template>
-          </NuxtLink>
+            <ProjectCard
+              v-for="item in displayedProjects"
+              :key="item.id || item.slug"
+              :item="item"
+            />
           </div>
 
           <nav class="fc-pagination" aria-label="作品分页">
@@ -1007,7 +907,7 @@ useSeoMeta({
             查看全部作品
           </button>
         </div>
-      </main>
+      </div>
     </div>
 
     <button
@@ -1164,6 +1064,8 @@ useSeoMeta({
   flex: 1;
   align-items: stretch;
   width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
   min-width: 0;
 }
 
@@ -1172,14 +1074,14 @@ useSeoMeta({
   flex-direction: column;
   align-self: stretch;
   gap: 18px;
-  padding: 18px 14px;
-  background: #ffffff;
-  border-right: 1px solid #e8e8e8;
+  padding: 20px 14px 32px 24px;
+  background: transparent;
+  border-right: 1px solid rgba(24, 24, 27, 0.06);
 }
 
 .fc-sidebar-full {
-  flex: 0 0 220px;
-  width: 220px;
+  flex: 0 0 228px;
+  width: 228px;
   min-width: 0;
 }
 
@@ -1192,9 +1094,9 @@ useSeoMeta({
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 12px 0;
-  background: #ffffff;
-  border-right: 1px solid #e8e8e8;
+  padding: 14px 0;
+  background: transparent;
+  border-right: 1px solid rgba(24, 24, 27, 0.06);
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -1839,7 +1741,11 @@ useSeoMeta({
 
 @media (max-width: 639.98px) {
   .fc-browse-main {
-    padding: 14px 12px 36px;
+    padding: 14px 16px 36px;
+  }
+
+  .fc-edge-handle {
+    display: none;
   }
 }
 

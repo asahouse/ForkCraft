@@ -483,32 +483,23 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="mx-auto w-full min-w-0 max-w-[1040px] px-4 py-7 sm:px-6 lg:px-8">
-    <header class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-      <div class="min-w-0">
-        <div class="flex items-center gap-2">
-          <h1
-            ref="pageHeadingRef"
-            tabindex="-1"
-            class="text-2xl font-bold tracking-tight text-[#222222] focus:outline-none"
-          >
-            作品上传
-          </h1>
-          <InfoHint text="支持上传对话文件、粘贴分享链接或文本，在本地完成识别与隐私脱敏后保存为私有作品。" />
-        </div>
+  <div class="mx-auto w-full min-w-0 max-w-7xl px-4 py-7 sm:px-6 lg:px-8">
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex min-w-0 items-center gap-2">
+        <h1
+          ref="pageHeadingRef"
+          tabindex="-1"
+          class="text-2xl font-bold tracking-tight text-[#18181B] focus:outline-none"
+        >
+          作品上传
+        </h1>
+        <InfoHint text="支持上传对话文件、粘贴分享链接或文本，在本地完成识别与隐私脱敏后保存为私有作品。" />
       </div>
 
-      <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
-        <span
-          class="inline-flex items-center gap-1.5 rounded-full border border-[#BFE3CB] bg-[#F0FAF3] px-2.5 py-1 text-[11px] font-medium leading-none text-[#15803D]"
-        >
-          <span class="h-1.5 w-1.5 rounded-full bg-[#22C55E]" aria-hidden="true"></span>
-          本地解析 · 未提交不上传
-        </span>
-        <NuxtLink to="/studio/demo" class="text-xs font-medium text-[#FA5C5C] hover:underline">
-          对比实验室 →
-        </NuxtLink>
-      </div>
+      <span class="inline-flex items-center gap-1.5 rounded-full bg-[#ECFDF5] px-2.5 py-1 text-[11px] font-medium leading-none text-[#15803D]">
+        <span class="h-1.5 w-1.5 rounded-full bg-[#22C55E]" aria-hidden="true"></span>
+        本地隐私解析
+      </span>
     </header>
 
     <nav aria-label="上传流程进度" class="mt-6">
@@ -563,12 +554,11 @@ onMounted(() => {
               </svg>
             </span>
             <div class="min-w-0">
-              <h2 class="text-sm font-bold leading-snug text-[#222222]">
-                {{ loadedFromExtension ? '已从 ForkCraft 采集插件自动载入并识别' : '已完成本地智能识别' }}
+              <h2 class="text-sm font-bold leading-snug text-[#18181B]">
+                {{ loadedFromExtension ? '已从采集插件载入' : '识别完成' }}
               </h2>
-              <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-snug text-[#606060]">
-                <span class="fc-badge shrink-0 bg-[#ECFDF5] text-[#15803D]">本地解析</span>
-                <span class="min-w-0 break-words">来源：{{ sourceLabel }}</span>
+              <p class="mt-0.5 text-xs text-[#71717A]">
+                来源：{{ sourceLabel }}
               </p>
             </div>
           </div>
@@ -842,19 +832,22 @@ onMounted(() => {
         >
           ← 返回重新导入
         </button>
-        <button
-          type="button"
-          class="fc-btn fc-btn-primary w-full justify-center text-xs sm:w-auto sm:text-[13px]"
-          @click="goToStep(3)"
-        >
-          下一步：隐私安全检查 →
+        <div class="flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
           <span
             v-if="totalHitCount > 0"
-            class="fc-num inline-flex shrink-0 items-center rounded-full bg-white/25 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white"
+            class="inline-flex items-center gap-1.5 text-xs font-medium text-[#B45309]"
           >
-            {{ totalHitCount }} 处待脱敏
+            <span class="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" aria-hidden="true"></span>
+            检测到 {{ totalHitCount }} 处敏感信息，下一步可一键脱敏
           </span>
-        </button>
+          <button
+            type="button"
+            class="fc-btn fc-btn-primary w-full justify-center text-xs sm:w-auto sm:text-[13px]"
+            @click="goToStep(3)"
+          >
+            下一步：隐私检查 →
+          </button>
+        </div>
       </div>
     </div>
 

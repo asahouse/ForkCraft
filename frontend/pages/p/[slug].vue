@@ -96,19 +96,22 @@ const { authUser, openAuthModal } = useAuthModal()
 
 const slug = computed(() => String(route.params.slug || ''))
 
-const detailUrl = computed(() => {
+function buildDetailUrl(): string {
   const base = String(import.meta.server ? config.internalApiBase : config.public.apiBase || '/api').replace(/\/+$/, '')
   const prefix = import.meta.server ? `${base}/api/v1/public/projects` : `${base}/v1/public/projects`
   return `${prefix}/${encodeURIComponent(slug.value)}`
-})
+}
 
-const { data: detailRes, error: detailError, refresh: refreshDetail } = await useFetch<ApiEnvelope<PublicProject>>(
-  detailUrl,
+const { data: detailRes, error: detailError, refresh: refreshDetail } = await useAsyncData<ApiEnvelope<PublicProject>>(
+  () => `public-project-${slug.value}`,
+  () =>
+    $fetch<ApiEnvelope<PublicProject>>(buildDetailUrl(), {
+      timeout: 4000,
+      retry: 0,
+      headers: import.meta.server && requestHeaders.cookie ? { cookie: requestHeaders.cookie } : undefined
+    }),
   {
-    key: () => `public-project-${slug.value}`,
-    timeout: 4000,
-    retry: 0,
-    headers: import.meta.server && requestHeaders.cookie ? { cookie: requestHeaders.cookie } : undefined
+    watch: [slug]
   }
 )
 
@@ -1191,28 +1194,26 @@ useSeoMeta({
 
     <div v-else class="fc-detail-sheet">
       <div class="detail-toolbar">
-        <NuxtLink to="/" class="inline-flex items-center gap-1 text-xs font-semibold text-[#606060] hover:text-[#222222]">
+        <NuxtLink to="/" class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#52525B] transition-colors hover:text-[#18181B]">
           <span aria-hidden="true">←</span>
           <span>发现作品</span>
         </NuxtLink>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="fc-badge border border-[#E2E2E2] bg-[#F7F7F7] text-[#606060]">{{ categoryLabel(project.category) }}</span>
-          <span v-if="project.is_verified" class="fc-badge bg-[#FA5C5C] text-white">✓ 实测对比</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="fc-badge bg-[#F2F1ED] text-[#52525B]">{{ categoryLabel(project.category) }}</span>
           <span
             v-if="usingDemoFallback"
-            class="fc-badge border border-[#F3DFA8] bg-[#FFF9E8] text-[#8A6400]"
+            class="fc-badge bg-[#FEF3C7] text-[#92400E]"
           >
-            示例内容
+            示例作品
           </span>
           <template v-if="activeArtifactMode === 'sandbox'">
-            <span class="fc-badge border border-[#E2E2E2] bg-[#F7F7F7] text-[#606060]">沙箱隔离</span>
             <button
               type="button"
               class="fc-btn fc-btn-secondary fc-btn-sm"
               :aria-pressed="isStageFullscreen"
               @click="toggleStageFullscreen"
             >
-              {{ isStageFullscreen ? '退出全屏' : '全屏预览' }}
+              {{ isStageFullscreen ? '退出全屏' : '全屏' }}
             </button>
             <button
               v-if="activeSandboxSrc"
@@ -1221,7 +1222,7 @@ useSeoMeta({
               :aria-expanded="showEmbed"
               @click="showEmbed = !showEmbed"
             >
-              嵌入代码
+              嵌入
             </button>
           </template>
         </div>
@@ -1259,7 +1260,19 @@ useSeoMeta({
         />
 
         <section v-else-if="activeArtifactMode === 'markdown'" class="report-stage">
-          <aside v-if="reportHeadings.length" class="report-toc" aria-label="研报目录">
+          <details v-if="reportHeadings.length" class="report-toc-mobile md:hidden">
+            <summary class="cursor-pointer select-none text-xs font-semibold text-[#52525B]">目录（{{ reportHeadings.length }} 节）</summary>
+            <ul class="mt-2.5 flex flex-col gap-1.5 pl-1">
+              <li
+                v-for="heading in reportHeadings"
+                :key="`m-${heading.id}`"
+                :class="{ 'pl-3': heading.level === 2 }"
+              >
+                <a :href="`#${heading.id}`" class="report-toc-link">{{ heading.text }}</a>
+              </li>
+            </ul>
+          </details>
+          <aside v-if="reportHeadings.length" class="report-toc hidden md:block" aria-label="文档目录">
             <p class="report-toc-title">目录</p>
             <ul class="report-toc-list">
               <li
@@ -1315,27 +1328,29 @@ useSeoMeta({
       <div class="detail-content">
         <div class="min-w-0">
           <section class="detail-main-head">
-            <div class="flex flex-wrap items-center gap-2 text-xs text-[#858585]">
-              <span>作品编号</span>
-              <span class="fc-num text-[#606060]">{{ project.slug }}</span>
-              <span>·</span>
-              <span>{{ formatDateTime(project.created_at) }} 发布</span>
-              <template v-if="project.owner_id">
-                <span>·</span>
-                <NuxtLink :to="'/u/' + project.owner_id" class="font-semibold text-[#606060] hover:text-[#FA5C5C] hover:underline">{{ project.owner_nickname || '创作者' }}</NuxtLink>
-              </template>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#8A8A93]">
+              <NuxtLink
+                v-if="project.owner_id"
+                :to="'/u/' + project.owner_id"
+                class="font-semibold text-[#52525B] transition-colors hover:text-[#E5484D] hover:underline"
+              >{{ project.owner_nickname || '创作者' }}</NuxtLink>
+              <span class="fc-num">发布于 {{ formatDateTime(project.created_at) }}</span>
+              <span v-if="project.is_verified" class="inline-flex items-center gap-1 font-medium text-[#15803D]">
+                <span class="h-1.5 w-1.5 rounded-full bg-[#22C55E]" aria-hidden="true"></span>
+                已实测对比
+              </span>
             </div>
-            <h1 class="mt-2 text-[24px] font-black leading-[1.3] tracking-tight text-[#222222]">
+            <h1 class="mt-2 text-[24px] font-bold leading-[1.32] tracking-tight text-[#18181B]">
               {{ project.title }}
             </h1>
-            <p v-if="project.forked_from?.slug" class="mt-1.5 text-xs text-[#858585]">
-              复刻自：<NuxtLink
+            <p v-if="project.forked_from?.slug" class="mt-1.5 text-xs text-[#8A8A93]">
+              复刻自 <NuxtLink
                 :to="'/p/' + project.forked_from.slug"
-                class="font-semibold text-[#606060] underline-offset-2 hover:text-[#FA5C5C] hover:underline"
+                class="font-semibold text-[#52525B] underline-offset-2 hover:text-[#E5484D] hover:underline"
               >{{ project.forked_from.title }}</NuxtLink>
             </p>
-            <p class="mt-2 max-w-[640px] text-sm leading-relaxed text-[#606060]">
-              {{ project.summary || '创作者暂未填写作品简介。' }}
+            <p v-if="project.summary" class="mt-2.5 max-w-[640px] text-sm leading-relaxed text-[#52525B]">
+              {{ project.summary }}
             </p>
             <div class="mt-4 flex flex-wrap items-center gap-3">
               <button
@@ -1344,7 +1359,7 @@ useSeoMeta({
                 :disabled="forking"
                 @click="handleFork"
               >
-                {{ forking ? '正在复刻…' : 'Fork 并换模型对比' }}
+                {{ forking ? '正在复刻…' : '复刻并换模型对比' }}
               </button>
               <button
                 type="button"
@@ -1358,8 +1373,8 @@ useSeoMeta({
                 <span v-if="favoriteCount > 0" class="fc-num ml-1">{{ favoriteCount }}</span>
               </button>
               <span v-if="forkError" class="text-xs text-[#DC2626]">{{ forkError }}</span>
-              <span class="inline-flex items-center gap-1.5 text-xs text-[#858585]">
-                <span>主实测模型</span>
+              <span class="inline-flex items-center gap-1.5 text-xs text-[#8A8A93]">
+                <span>使用模型</span>
                 <ModelCostBadge :model-name="primaryModelName" :cost="totalCostCNY" size="md" />
               </span>
             </div>
@@ -1367,9 +1382,9 @@ useSeoMeta({
 
           <section class="mt-7">
             <div class="mb-3 flex items-center justify-between gap-2">
-              <h2 class="text-sm font-extrabold text-[#222222]">过程时间轴</h2>
-              <span class="fc-num text-[11.5px] text-[#858585]">
-                {{ timelineNodes.length }} 轮对话 · {{ totalTokens.toLocaleString() }} Token
+              <h2 class="text-sm font-bold text-[#18181B]">创作对话</h2>
+              <span class="fc-num text-xs text-[#8A8A93]">
+                {{ timelineNodes.length }} 轮对话<template v-if="totalTokens > 0">，{{ totalTokens.toLocaleString() }} Token</template>
               </span>
             </div>
 
@@ -1397,8 +1412,11 @@ useSeoMeta({
                     >
                       {{ node.role === 'user' ? '我' : node.role === 'assistant' ? '模型回复' : 'System Prompt' }}
                     </span>
-                    <span v-if="node.branch_label" class="text-[11px] text-[#858585]">
-                      {{ node.branch_label.includes('对话分支') ? node.branch_label : `${node.branch_label} 对话分支` }}
+                    <span
+                      v-if="node.branch_label && node.branch_label !== 'main'"
+                      class="text-[11px] text-[#8A8A93]"
+                    >
+                      {{ node.branch_label }}
                     </span>
                   </div>
                   <div class="flex items-center gap-1.5">
@@ -1433,15 +1451,15 @@ useSeoMeta({
                       {{ detectNodeRichContent(node)!.kind === 'html' ? '</>' : 'MD' }}
                     </span>
                     <span class="min-w-0 flex-1 text-left">
-                      <span class="block text-xs font-extrabold tracking-tight">
-                        {{ detectNodeRichContent(node)!.kind === 'html' ? 'HTML 富文本产物' : 'Markdown 文档产物' }}
-                        · {{ detectNodeRichContent(node)!.title }}
+                      <span class="block text-xs font-bold tracking-tight">
+                        {{ detectNodeRichContent(node)!.kind === 'html' ? 'HTML 源码' : 'Markdown 原文' }}
+                        <template v-if="detectNodeRichContent(node)!.title"> · {{ detectNodeRichContent(node)!.title }}</template>
                       </span>
-                      <span class="fc-num mt-0.5 block text-[11px] opacity-80">
-                        {{ detectNodeRichContent(node)!.lines }} 行 · {{ detectNodeRichContent(node)!.chars.toLocaleString() }} 字符 · 只读查看
+                      <span class="fc-num mt-0.5 block text-[11px] opacity-75">
+                        {{ detectNodeRichContent(node)!.lines }} 行，{{ detectNodeRichContent(node)!.chars.toLocaleString() }} 字
                       </span>
                     </span>
-                    <span class="shrink-0 text-xs font-bold">点击展开 →</span>
+                    <span class="shrink-0 text-xs font-semibold">{{ detectNodeRichContent(node)!.kind === 'html' ? '查看源码' : '阅读全文' }}</span>
                   </button>
                 </template>
                 <p v-else class="turn-content">{{ node.content }}</p>
@@ -1499,10 +1517,6 @@ useSeoMeta({
                 </dd>
               </div>
               <div class="meta-row">
-                <dt>作品编号</dt>
-                <dd class="fc-num break-all">{{ project.slug }}</dd>
-              </div>
-              <div class="meta-row">
                 <dt>作品类型</dt>
                 <dd>{{ categoryLabel(project.category) }}</dd>
               </div>
@@ -1540,24 +1554,20 @@ useSeoMeta({
                 </dd>
               </div>
               <div class="meta-row">
-                <dt>浏览量</dt>
+                <dt>浏览</dt>
                 <dd class="fc-num">{{ (project.view_count || 0).toLocaleString() }}</dd>
               </div>
               <div class="meta-row">
-                <dt>Fork 次数</dt>
+                <dt>复刻</dt>
                 <dd class="fc-num">{{ (project.fork_count || 0).toLocaleString() }}</dd>
               </div>
               <div class="meta-row">
-                <dt>创建时间</dt>
+                <dt>发布时间</dt>
                 <dd class="fc-num">{{ formatDateTime(project.created_at) }}</dd>
               </div>
               <div class="meta-row">
-                <dt>最近更新</dt>
-                <dd class="fc-num">{{ formatDateTime(project.updated_at) }}</dd>
-              </div>
-              <div class="meta-row">
-                <dt>在线运行</dt>
-                <dd>{{ project.category === 'html_app' ? '支持桌面与手机视口' : '图文沉浸阅读' }}</dd>
+                <dt>呈现方式</dt>
+                <dd>{{ project.category === 'html_app' ? '沙箱在线运行' : '图文阅读' }}</dd>
               </div>
             </dl>
 
@@ -1587,32 +1597,25 @@ useSeoMeta({
             </div>
           </section>
 
-          <section class="fc-card p-4">
-            <h2 class="text-sm font-extrabold text-[#222222]">上游模型备案公示</h2>
-            <p class="mt-1 text-[11.5px] leading-relaxed text-[#858585]">
-              本作品涉及的模型名称与合规备案信息如下：
-            </p>
-            <ul v-if="modelDisclosures.length" class="mt-3 space-y-2.5">
+          <section v-if="modelDisclosures.length" class="fc-card p-4">
+            <h2 class="text-sm font-bold text-[#18181B]">模型来源</h2>
+            <ul class="mt-3 space-y-2">
               <li
                 v-for="item in modelDisclosures"
                 :key="`${item.model_name}-${item.filing_no}`"
-                class="rounded-[3px] border border-[#E8E8E8] bg-[#F9F9F9] px-3 py-2.5"
+                class="fc-subpanel px-3 py-2.5"
               >
                 <div class="flex items-start gap-2">
                   <ModelCostBadge :model-name="item.model_name" :show-cost="false" />
                   <div class="min-w-0">
-                    <p class="break-all text-xs font-bold text-[#222222]">{{ item.model_name }}</p>
-                    <p class="mt-0.5 text-[11px] text-[#606060]">{{ item.provider || '已备案上游模型渠道' }}</p>
-                    <p class="mt-1.5">
-                      <span class="fc-badge inline-block whitespace-normal border border-[#D8E8DC] bg-[#F0FAF3] text-left text-[10.5px] font-semibold leading-snug text-[#166534]">
-                        备案号：{{ item.filing_no || '由上游模型服务商依法合规提供' }}
-                      </span>
+                    <p class="break-all text-xs font-semibold text-[#18181B]">{{ item.model_name }}</p>
+                    <p class="mt-0.5 text-[11px] text-[#71717A]">
+                      {{ item.filing_no && !item.filing_no.includes('依法合规') ? item.filing_no : '由对应上游模型服务商提供' }}
                     </p>
                   </div>
                 </div>
               </li>
             </ul>
-            <p v-else class="mt-3 text-xs text-[#858585]">本作品未记录模型备案信息。</p>
           </section>
 
           <section class="fc-card p-4">
@@ -1672,19 +1675,19 @@ useSeoMeta({
 
 <style scoped>
 .fc-detail-backdrop {
-  min-height: calc(100vh - 50px);
-  background: #eaecef;
-  padding: 20px 20px 48px;
+  min-height: calc(100vh - 54px);
+  background: var(--bg);
+  padding: 20px 16px 48px;
 }
 
 .fc-detail-sheet {
-  max-width: 1020px;
+  max-width: 1120px;
   margin: 0 auto;
   overflow: hidden;
-  border: 1px solid #dadada;
-  border-radius: 3px;
+  border: 1px solid rgba(24, 24, 27, 0.08);
+  border-radius: 8px;
   background: #ffffff;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+  box-shadow: var(--shadow-card);
 }
 
 .fc-notfound {
@@ -1829,10 +1832,17 @@ useSeoMeta({
   font-weight: 700;
 }
 
+.report-toc-mobile {
+  margin-bottom: 14px;
+  border-radius: 6px;
+  background: #f7f6f3;
+  padding: 10px 12px;
+}
+
 .report-stage {
   display: grid;
   grid-template-columns: 180px minmax(0, 1fr);
-  gap: 22px;
+  gap: 24px;
   padding: 24px 28px 28px;
   background: #ffffff;
 }
