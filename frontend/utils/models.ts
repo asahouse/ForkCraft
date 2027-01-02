@@ -14,6 +14,7 @@ export const MODEL_ICON_KEYS = [
   'claude',
   'qoder',
   'trae',
+  'workbuddy',
   'cursor',
   'custom'
 ] as const
@@ -52,6 +53,7 @@ export const MODEL_BRANDS: ModelBrand[] = [
   brand('claude', 'Claude', ['claude', 'anthropic', 'sonnet', 'opus', 'haiku']),
   brand('qoder', 'Qoder', ['qoder', 'qoderwork']),
   brand('trae', 'Trae', ['trae']),
+  brand('workbuddy', 'WorkBuddy', ['workbuddy', 'codebuddy']),
   brand('cursor', 'Cursor', ['cursor']),
   brand('custom', '自备模型', ['custom', 'byok', '自备模型'])
 ]

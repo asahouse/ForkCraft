@@ -41,6 +41,15 @@ export const IMPORT_PLATFORMS: ImportPlatformMeta[] = [
     exportGuide: '支持粘贴 minimaxi.com 分享链接分析，或导出对话 Markdown / 单文件网页上传'
   },
   {
+    id: 'workbuddy',
+    label: 'WorkBuddy',
+    group: 'coding_agent',
+    iconUrl: '/icons/models/workbuddy.svg',
+    shareDomains: ['workbuddy.link', 'workbuddy.cn', 'workbuddy.qq.com', 'codebuddy.cn', 'codebuddy.ai'],
+    shareExample: 'https://workbuddy.link/p/abc123',
+    exportGuide: '支持直接粘贴 WorkBuddy 完整分享口令（含【WorkBuddy】标题与 workbuddy.link 链接），或在 WorkBuddy 导出成品 HTML / Markdown 文件上传'
+  },
+  {
     id: 'claude',
     label: 'Claude / Code',
     group: 'coding_agent',
@@ -167,10 +176,12 @@ export function getImportPlatformMeta(id: string | null | undefined): ImportPlat
   return platformById.get(id) ?? null
 }
 
-export interface ShareUrlRecognitionResult {
+export interface ShareUrlRecognition {
   valid: boolean
   normalizedUrl?: string
   platform: ImportPlatformMeta | null
+  extractedTitle?: string
+  fromRichText?: boolean
   error?: string
 }
 
@@ -178,23 +189,75 @@ function hostMatchesDomain(hostname: string, domain: string): boolean {
   return hostname === domain || hostname.endsWith(`.${domain}`)
 }
 
-export function recognizeShareUrl(rawUrl: string): ShareUrlRecognitionResult {
-  const trimmed = (rawUrl ?? '').trim()
+const SHARE_URL_PATTERN = /https:\/\/[^\s<>"'`）】》」』，。！？；：]+/i
+const TRAILING_URL_PUNCTUATION = /[.,;:!?、)\]}>"'`）】》」』，。！？；：]+$/
+
+function extractShareUrl(text: string): string {
+  const match = SHARE_URL_PATTERN.exec(text)
+  if (!match) return ''
+  return match[0].replace(TRAILING_URL_PUNCTUATION, '')
+}
+
+function stripPlatformPrefixes(text: string): string {
+  let current = text.trim()
+  const bracketPrefix = /^(?:【[^】]{1,60}】|\[[^\]]{1,60}\]|（[^）]{1,60}）|\([^)]{1,60}\))\s*/
+  const filler = /^(?:点击查看|点击链接查看|点击链接|查看详情|分享给你|分享链接|分享口令)\s*[:：]?\s*/g
+  for (let i = 0; i < 8; i++) {
+    const next = current.replace(bracketPrefix, '').replace(filler, '').trim()
+    if (next === current) break
+    current = next
+  }
+  return current
+}
+
+function extractShareTitle(fullText: string, url: string): string {
+  const urlIndex = fullText.indexOf(url)
+  const before = urlIndex >= 0 ? fullText.slice(0, urlIndex) : ''
+  const after = urlIndex >= 0 ? fullText.slice(urlIndex + url.length) : fullText
+  const candidates = [before, after]
+  for (const candidate of candidates) {
+    const lines = candidate
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .map((line) => line.replace(url, ' ').replace(/\s+/g, ' ').trim())
+      .filter((line) => line.length > 0)
+    for (const line of lines) {
+      const cleaned = stripPlatformPrefixes(line)
+      if (cleaned) return cleaned
+    }
+  }
+  return ''
+}
+
+export function recognizeShareUrl(rawInput: string): ShareUrlRecognition {
+  const trimmed = (rawInput ?? '').trim()
   if (!trimmed) {
     return { valid: false, platform: null, error: '请输入分享链接' }
   }
-  if (!/^https:\/\//i.test(trimmed)) {
-    return { valid: false, platform: null, error: '仅支持 https:// 开头的分享链接' }
+
+  const extractedUrl = extractShareUrl(trimmed)
+  if (!extractedUrl) {
+    if (/http:\/\//i.test(trimmed)) {
+      return { valid: false, platform: null, error: '仅支持 https:// 安全分享链接' }
+    }
+    return { valid: false, platform: null, error: '未在输入中识别到 https:// 分享链接' }
   }
+
+  const fromRichText = trimmed !== extractedUrl
+  const extractedTitle = fromRichText ? extractShareTitle(trimmed, extractedUrl) : ''
+  const extra: Pick<ShareUrlRecognition, 'extractedTitle' | 'fromRichText'> = {
+    fromRichText
+  }
+  if (extractedTitle) extra.extractedTitle = extractedTitle
 
   let parsed: URL
   try {
-    parsed = new URL(trimmed)
+    parsed = new URL(extractedUrl)
   } catch {
-    return { valid: false, platform: null, error: '链接格式不正确，请检查后重试' }
+    return { valid: false, platform: null, ...extra, error: '链接格式不正确，请检查后重试' }
   }
   if (parsed.protocol !== 'https:') {
-    return { valid: false, platform: null, error: '仅支持 https:// 开头的分享链接' }
+    return { valid: false, platform: null, ...extra, error: '仅支持 https:// 安全分享链接' }
   }
 
   const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '')
@@ -213,6 +276,7 @@ export function recognizeShareUrl(rawUrl: string): ShareUrlRecognitionResult {
     return {
       valid: false,
       platform: null,
+      ...extra,
       error: '暂不支持该链接域名，请手动选择来源平台或上传导出文件'
     }
   }
@@ -220,6 +284,7 @@ export function recognizeShareUrl(rawUrl: string): ShareUrlRecognitionResult {
   return {
     valid: true,
     normalizedUrl: parsed.toString(),
-    platform: matched
+    platform: matched,
+    ...extra
   }
 }

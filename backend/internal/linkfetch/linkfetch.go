@@ -42,11 +42,12 @@ const (
 
 // URLMatch describes a recognized supported platform URL.
 type URLMatch struct {
-	Platform      string `json:"platform"`
-	PlatformLabel string `json:"platform_label"`
-	NormalizedURL string `json:"normalized_url"`
-	Host          string `json:"host"`
-	ExportGuide   string `json:"export_guide"`
+	Platform       string `json:"platform"`
+	PlatformLabel  string `json:"platform_label"`
+	NormalizedURL  string `json:"normalized_url"`
+	Host           string `json:"host"`
+	ExportGuide    string `json:"export_guide"`
+	ExtractedTitle string `json:"extracted_title,omitempty"`
 }
 
 // FetchResult is the structured outcome of a share-link fetch attempt.
@@ -183,6 +184,18 @@ var platformSpecs = []platformSpec{
 		guide:    "在 Cursor 中导出对话或复制 Chat 内容为 Markdown 后导入。",
 		domains:  []domainRule{{domain: "cursor.com", allowSubdomains: true}, {domain: "cursor.sh", allowSubdomains: true}},
 	},
+	{
+		platform: "workbuddy",
+		label:    "WorkBuddy",
+		guide:    "在 WorkBuddy 任务页面导出成品 HTML / Markdown 文件，或复制对话内容后在上方上传/粘贴导入（当前链接与标题线索已自动保留）",
+		domains: []domainRule{
+			{domain: "workbuddy.link", allowSubdomains: true},
+			{domain: "workbuddy.cn", allowSubdomains: true},
+			{domain: "workbuddy.qq.com", allowSubdomains: true},
+			{domain: "codebuddy.cn", allowSubdomains: true},
+			{domain: "codebuddy.ai", allowSubdomains: true},
+		},
+	},
 }
 
 const testGenericExportGuide = "该链接暂不支持自动抓取，请手动导出对话为 Markdown 后导入。"
@@ -193,10 +206,24 @@ func RecognizeURL(rawURL string) (URLMatch, error) {
 	return recognizeURL(rawURL, false)
 }
 
-func recognizeURL(rawURL string, allowAnyHostForTest bool) (URLMatch, error) {
-	if rawURL == "" {
+func recognizeURL(rawInput string, allowAnyHostForTest bool) (URLMatch, error) {
+	if rawInput == "" {
 		return URLMatch{}, fmt.Errorf("%w: url is empty", ErrInvalidURL)
 	}
+
+	rawURL := rawInput
+	var extractedTitle string
+	trimmedInput := strings.TrimSpace(rawInput)
+	lowerTrimmed := strings.ToLower(trimmedInput)
+	if !strings.HasPrefix(lowerTrimmed, "https://") && !strings.HasPrefix(lowerTrimmed, "http://") {
+		candidate, before, after, ok := extractShareURL(rawInput)
+		if !ok {
+			return URLMatch{}, fmt.Errorf("%w: no https url found in input", ErrInvalidURL)
+		}
+		rawURL = candidate
+		extractedTitle = cleanShareTitle(before, after)
+	}
+
 	if len(rawURL) > maxURLBytes {
 		return URLMatch{}, fmt.Errorf("%w: url is too long", ErrInvalidURL)
 	}
@@ -216,6 +243,9 @@ func recognizeURL(rawURL string, allowAnyHostForTest bool) (URLMatch, error) {
 			return URLMatch{}, fmt.Errorf("%w: only https scheme is allowed", ErrInvalidURL)
 		}
 	} else if scheme != "https" {
+		if scheme == "http" {
+			return URLMatch{}, fmt.Errorf("%w: only https scheme is allowed (got http)", ErrInvalidURL)
+		}
 		return URLMatch{}, fmt.Errorf("%w: only https scheme is allowed", ErrInvalidURL)
 	}
 	if u.Opaque != "" {
@@ -239,11 +269,12 @@ func recognizeURL(rawURL string, allowAnyHostForTest bool) (URLMatch, error) {
 		testURL.Fragment = ""
 		testURL.RawFragment = ""
 		return URLMatch{
-			Platform:      "manual",
-			PlatformLabel: "手动导入",
-			NormalizedURL: testURL.String(),
-			Host:          host,
-			ExportGuide:   testGenericExportGuide,
+			Platform:       "manual",
+			PlatformLabel:  "手动导入",
+			NormalizedURL:  testURL.String(),
+			Host:           host,
+			ExportGuide:    testGenericExportGuide,
+			ExtractedTitle: extractedTitle,
 		}, nil
 	}
 
@@ -270,12 +301,69 @@ func recognizeURL(rawURL string, allowAnyHostForTest bool) (URLMatch, error) {
 	normalized.RawFragment = ""
 
 	return URLMatch{
-		Platform:      spec.platform,
-		PlatformLabel: spec.label,
-		NormalizedURL: normalized.String(),
-		Host:          host,
-		ExportGuide:   spec.guide,
+		Platform:       spec.platform,
+		PlatformLabel:  spec.label,
+		NormalizedURL:  normalized.String(),
+		Host:           host,
+		ExportGuide:    spec.guide,
+		ExtractedTitle: extractedTitle,
 	}, nil
+}
+
+var (
+	reShareURL    = regexp.MustCompile(`(?i)https?://[A-Za-z0-9\-._~:/?#@!$&*+,;=%]+`)
+	rePlatformTag = regexp.MustCompile(`【[^】]*】|\[[^\]\r\n]*\]`)
+	reShareBoiler = regexp.MustCompile(`(?:分享自|分享于|来自)[^：:\r\n]*[：:]|(?:点击查看|复制打开|复制链接|打开链接|戳此查看|快来看看|立即查看)[：:]?`)
+)
+
+const maxExtractedTitleRunes = 120
+
+// extractShareURL pulls the first https:// URL out of a pasted share message.
+// A message that only contains an http:// URL is reported as a scheme error.
+func extractShareURL(input string) (rawURL, before, after string, ok bool) {
+	matches := reShareURL.FindAllStringIndex(input, -1)
+	var firstHTTP bool
+	var httpBounds []int
+	for _, idx := range matches {
+		candidate := strings.TrimRight(input[idx[0]:idx[1]], `。，、；：？！）】》」』”’"'.,;:!?)]}`)
+		if len(candidate) <= len("http://") {
+			continue
+		}
+		if strings.HasPrefix(strings.ToLower(candidate), "https://") {
+			return candidate, input[:idx[0]], input[idx[1]:], true
+		}
+		if !firstHTTP {
+			firstHTTP = true
+			httpBounds = idx
+		}
+	}
+	if firstHTTP {
+		// Return the http URL so the caller emits the explicit non-https error.
+		candidate := strings.TrimRight(input[httpBounds[0]:httpBounds[1]], `。，、；：？！）】》」』”’"'.,;:!?)]}`)
+		return candidate, input[:httpBounds[0]], input[httpBounds[1]:], true
+	}
+	return "", "", "", false
+}
+
+func cleanShareTitle(before, after string) string {
+	if title := sanitizeShareTitle(before); title != "" {
+		return title
+	}
+	return sanitizeShareTitle(after)
+}
+
+func sanitizeShareTitle(text string) string {
+	if text == "" {
+		return ""
+	}
+	s := rePlatformTag.ReplaceAllString(text, " ")
+	s = reShareBoiler.ReplaceAllString(s, " ")
+	s = strings.Join(strings.Fields(s), " ")
+	s = strings.Trim(s, " \t\r\n:：,，。;；|｜-—~·")
+	if utf8.RuneCountInString(s) > maxExtractedTitleRunes {
+		s = string([]rune(s)[:maxExtractedTitleRunes])
+	}
+	return s
 }
 
 func matchPlatform(host string) (platformSpec, bool) {
@@ -407,6 +495,9 @@ func fetchAndExtract(ctx context.Context, rawURL string, opts fetchOptions) (*Fe
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
 	contentType := resp.Header.Get("Content-Type")
 	titleHint := extractTitleHint(body, contentType)
+	if titleHint == "" {
+		titleHint = match.ExtractedTitle
+	}
 	if readErr != nil {
 		return manualResult(match, titleHint, "读取目标页面时连接中断，请稍后重试或按导出指引手动导入。"), nil
 	}
@@ -552,6 +643,9 @@ func safeDialContext(dialer *net.Dialer) func(ctx context.Context, network, addr
 }
 
 func manualResult(match URLMatch, titleHint, reason string) *FetchResult {
+	if titleHint == "" {
+		titleHint = match.ExtractedTitle
+	}
 	return &FetchResult{
 		Status:           StatusManualAssist,
 		DetectedPlatform: match.Platform,

@@ -26,6 +26,7 @@ interface ImportAnalyzePayload {
   sourceKind: 'file' | 'paste' | 'sample' | 'link'
   sourceUrl?: string
   platformHint?: UCASSourcePlatform | null
+  titleHint?: string
 }
 
 const emit = defineEmits<{
@@ -35,6 +36,7 @@ const emit = defineEmits<{
 interface PendingLinkContext {
   url: string
   platform: ImportPlatformMeta
+  titleHint?: string
 }
 
 interface FetchLinkData {
@@ -424,10 +426,19 @@ const sampleDialogue = [
   'Assistant: 已更新：1）右侧面板顶部新增模拟时钟，按 1 秒 = 30 天加速推进行星公转位置；2）场景加入 3000 颗随机星点背景与轻微自转；3）保留原有的拖拽旋转、滚轮缩放与行星点击查看面板交互。直接保存为 solar-system.html 即可在浏览器运行。'
 ].join('\n')
 
-function linkAnalysisMeta(): { sourceUrl?: string; platformHint?: UCASSourcePlatform | null } {
+function linkAnalysisMeta(): {
+  sourceUrl?: string
+  platformHint?: UCASSourcePlatform | null
+  titleHint?: string
+} {
   const context = pendingLinkContext.value
   if (!context) return {}
-  return { sourceUrl: context.url, platformHint: context.platform.id }
+  const meta: { sourceUrl?: string; platformHint?: UCASSourcePlatform | null; titleHint?: string } = {
+    sourceUrl: context.url,
+    platformHint: context.platform.id
+  }
+  if (context.titleHint?.trim()) meta.titleHint = context.titleHint.trim()
+  return meta
 }
 
 function clearPendingLink() {
@@ -459,8 +470,15 @@ watch(linkInput, () => {
   linkError.value = ''
 })
 
-function attachPendingLink(url: string, platform: ImportPlatformMeta, nextMode: 'file' | 'paste') {
-  pendingLinkContext.value = { url, platform }
+function attachPendingLink(
+  url: string,
+  platform: ImportPlatformMeta,
+  nextMode: 'file' | 'paste',
+  titleHint = ''
+) {
+  pendingLinkContext.value = titleHint.trim()
+    ? { url, platform, titleHint: titleHint.trim() }
+    : { url, platform }
   linkAssist.value = null
   linkError.value = ''
   localError.value = ''
@@ -500,7 +518,8 @@ async function submitLink() {
     linkError.value = recognition.error || '链接格式不正确，请检查后重试'
     return
   }
-  const normalizedUrl = recognition.normalizedUrl
+  const normalizedUrl = recognition.normalizedUrl || linkInput.value.trim()
+  const extractedTitleHint = recognition.extractedTitle || ''
 
   fetchingLink.value = true
   const controller = new AbortController()
@@ -526,13 +545,15 @@ async function submitLink() {
     }
 
     const data = envelope && envelope.code === 0 ? envelope.data : undefined
+    const mergedTitleHint = data?.title_hint || extractedTitleHint
     if (data?.status === 'extracted' && data.content) {
       emit('analyze', {
         content: data.content,
         fileName: data.title || '分享链接导入',
         sourceKind: 'link',
         sourceUrl: data.normalized_url || normalizedUrl,
-        platformHint: data.detected_platform || platform?.id || null
+        platformHint: data.detected_platform || platform?.id || null,
+        titleHint: mergedTitleHint || undefined
       })
       return
     }
@@ -542,7 +563,7 @@ async function submitLink() {
         url: data.normalized_url || normalizedUrl,
         platform,
         reason: data.reason || '该分享页依赖浏览器动态渲染或登录态，暂无法服务端直抓正文。',
-        titleHint: data.title_hint || '',
+        titleHint: mergedTitleHint,
         exportGuide: data.export_guide || ''
       })
       return
@@ -553,7 +574,7 @@ async function submitLink() {
         url: normalizedUrl,
         platform,
         reason: data?.reason || '服务端暂时无法直接抓取该分享页正文，请按平台指引导出后上传或粘贴。',
-        titleHint: data?.title_hint || '',
+        titleHint: mergedTitleHint,
         exportGuide: data?.export_guide || ''
       })
       return
@@ -566,7 +587,7 @@ async function submitLink() {
         url: normalizedUrl,
         platform,
         reason: '解析请求超时或网络暂不可达，已为你准备好该平台的导出指引，可先导出文件或粘贴对话继续导入。',
-        titleHint: '',
+        titleHint: extractedTitleHint,
         exportGuide: ''
       })
       return
@@ -576,6 +597,12 @@ async function submitLink() {
     clearTimeout(timer)
     fetchingLink.value = false
   }
+}
+
+function onLinkKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.shiftKey) return
+  event.preventDefault()
+  void submitLink()
 }
 
 function triggerFilePicker() {
@@ -679,20 +706,31 @@ function useSample() {
   <section class="fc-card mx-auto max-w-[780px] p-5 sm:p-8">
     <div
       v-if="pendingLinkContext"
-      class="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[4px] border border-[#CDE5D5] bg-[#F3FAF5] px-3 py-2 text-[11px] leading-relaxed text-[#2F6B4A] sm:flex-nowrap"
+      class="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[4px] border border-[#CDE5D5] bg-[#F3FAF5] px-3 py-2 text-[11px] leading-relaxed text-[#2F6B4A]"
     >
       <span class="shrink-0 font-semibold">已关联来源链接：</span>
-      <span class="flex min-w-0 flex-1 items-center gap-1.5">
-        <img
-          :src="pendingLinkContext.platform.iconUrl"
-          alt=""
-          width="16"
-          height="16"
-          class="h-4 w-4 shrink-0 object-contain"
-          decoding="async"
+      <span class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+        <span class="inline-flex min-w-0 items-center gap-1.5">
+          <img
+            :src="pendingLinkContext.platform.iconUrl"
+            alt=""
+            width="16"
+            height="16"
+            class="h-4 w-4 shrink-0 object-contain"
+            decoding="async"
+          >
+          <span class="shrink-0 font-medium text-[#222222]">{{ pendingLinkContext.platform.label }}</span>
+        </span>
+        <span
+          v-if="pendingLinkContext.titleHint"
+          class="min-w-0 max-w-full break-all rounded-[3px] bg-white px-1.5 py-0.5 text-[11px] font-medium text-[#2F6B4A]"
         >
-        <span class="shrink-0 font-medium text-[#222222]">{{ pendingLinkContext.platform.label }}</span>
-        <span class="min-w-0 truncate font-mono text-[11px] text-[#606060]" :title="pendingLinkContext.url">
+          标题线索：{{ pendingLinkContext.titleHint }}
+        </span>
+        <span
+          class="min-w-0 max-w-full break-all font-mono text-[11px] text-[#606060]"
+          :title="pendingLinkContext.url"
+        >
           {{ pendingLinkContext.url }}
         </span>
       </span>
@@ -798,9 +836,9 @@ function useSample() {
       aria-labelledby="import-tab-link"
       class="mt-4 min-w-0"
     >
-      <div class="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-        <div class="flex min-w-0 flex-1 items-center gap-2 rounded-[3px] border border-[#D4D4D4] bg-white px-2.5 focus-within:border-[#FA5C5C] focus-within:ring-2 focus-within:ring-[rgba(250,92,92,0.12)]">
-          <span class="flex h-5 w-5 shrink-0 items-center justify-center">
+      <div class="flex flex-col gap-2 sm:flex-row sm:items-start">
+        <div class="flex min-w-0 flex-1 items-start gap-2 rounded-[3px] border border-[#D4D4D4] bg-white px-2.5 py-2 focus-within:border-[#FA5C5C] focus-within:ring-2 focus-within:ring-[rgba(250,92,92,0.12)]">
+          <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center">
             <img
               v-if="linkRecognition.platform"
               :src="linkRecognition.platform.iconUrl"
@@ -827,17 +865,17 @@ function useSample() {
               <path d="M14 11a5 5 0 0 0-7.07 0L4.81 13.12a5 5 0 0 0 7.07 7.07l1.22-1.22" />
             </svg>
           </span>
-          <label for="share-link-input" class="sr-only">分享链接</label>
-          <input
+          <label for="share-link-input" class="sr-only">分享链接或分享口令</label>
+          <textarea
             id="share-link-input"
             v-model="linkInput"
-            type="url"
-            inputmode="url"
+            rows="2"
             autocomplete="off"
-            class="h-9 min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] text-[#222222] outline-none placeholder:text-[#A3A3A3]"
-            placeholder="粘贴分享链接，如 https://qwen.aliyun.com/share/... 或 https://agent.minimaxi.com/..."
-            @keydown.enter.prevent="submitLink"
-          >
+            spellcheck="false"
+            class="min-h-[40px] min-w-0 flex-1 resize-none border-0 bg-transparent p-0 text-[13px] leading-relaxed text-[#222222] outline-none placeholder:text-[#A3A3A3]"
+            placeholder="直接粘贴分享链接，或整段分享口令，如：【WorkBuddy】标题 + https://workbuddy.link/..."
+            @keydown.enter="onLinkKeydown"
+          />
         </div>
         <button
           type="button"
@@ -852,14 +890,36 @@ function useSample() {
       <div v-if="hasLinkInput" class="mt-2" role="status" aria-live="polite">
         <div
           v-if="linkRecognition.valid && linkRecognition.platform"
-          class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[3px] bg-[#ECFDF5] px-2.5 py-2 text-[11px] leading-relaxed"
+          class="min-w-0 rounded-[3px] bg-[#ECFDF5] px-2.5 py-2 text-[11px] leading-relaxed"
         >
-          <span class="fc-badge shrink-0 bg-white text-[#15803D]">
-            已识别为 {{ linkRecognition.platform.label }}
-          </span>
-          <span class="min-w-0 flex-1 break-words text-[#2F6B4A]">
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span class="fc-badge inline-flex shrink-0 items-center gap-1 bg-white text-[#15803D]">
+              <img
+                :src="linkRecognition.platform.iconUrl"
+                alt=""
+                width="14"
+                height="14"
+                class="h-3.5 w-3.5 shrink-0 object-contain"
+                decoding="async"
+              >
+              已识别为 {{ linkRecognition.platform.label }}
+            </span>
+            <span
+              v-if="linkRecognition.fromRichText && linkRecognition.extractedTitle"
+              class="fc-badge min-w-0 max-w-full break-all bg-white text-[#2F6B4A]"
+            >
+              提取标题：{{ linkRecognition.extractedTitle }}
+            </span>
+          </div>
+          <p
+            v-if="linkRecognition.fromRichText && linkRecognition.normalizedUrl"
+            class="mt-1.5 break-all font-mono text-[11px] leading-relaxed text-[#444444]"
+          >
+            提取链接：{{ linkRecognition.normalizedUrl }}
+          </p>
+          <p class="mt-1.5 break-words text-[#2F6B4A]">
             {{ linkRecognition.platform.exportGuide }}
-          </span>
+          </p>
         </div>
         <div
           v-else
@@ -912,14 +972,14 @@ function useSample() {
           <button
             type="button"
             class="fc-btn fc-btn-sm fc-btn-primary w-full whitespace-normal text-center sm:w-auto"
-            @click="attachPendingLink(linkAssist.url, linkAssist.platform, 'file')"
+            @click="attachPendingLink(linkAssist.url, linkAssist.platform, 'file', linkAssist.titleHint)"
           >
             上传导出文件并关联此链接 →
           </button>
           <button
             type="button"
             class="fc-btn fc-btn-sm fc-btn-secondary w-full whitespace-normal text-center sm:w-auto"
-            @click="attachPendingLink(linkAssist.url, linkAssist.platform, 'paste')"
+            @click="attachPendingLink(linkAssist.url, linkAssist.platform, 'paste', linkAssist.titleHint)"
           >
             粘贴对话内容并关联此链接 →
           </button>

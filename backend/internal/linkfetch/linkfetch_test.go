@@ -42,6 +42,11 @@ func TestRecognizeURLSupportedPlatforms(t *testing.T) {
 		{"https://claude.ai/share/1", "claude"},
 		{"https://cursor.com/share/1", "cursor"},
 		{"https://docs.cursor.sh/x", "cursor"},
+		{"https://workbuddy.link/p/mYevincXs9vPI3Yvpyi9ly", "workbuddy"},
+		{"https://www.workbuddy.cn/x", "workbuddy"},
+		{"https://workbuddy.qq.com/x", "workbuddy"},
+		{"https://codebuddy.cn/x", "workbuddy"},
+		{"https://codebuddy.ai/x", "workbuddy"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.rawURL, func(t *testing.T) {
@@ -59,6 +64,146 @@ func TestRecognizeURLSupportedPlatforms(t *testing.T) {
 				t.Errorf("normalized url = %q, want https prefix", match.NormalizedURL)
 			}
 		})
+	}
+}
+
+func TestRecognizeShareInviteTextWorkBuddy(t *testing.T) {
+	input := "【WorkBuddy】制作像素风格类八方旅人游戏\nhttps://workbuddy.link/p/mYevincXs9vPI3Yvpyi9ly?shareId=40dcf1ea-b15a-4ef4-a50b-5a90d8b0f701&ext2=copy_link"
+	match, err := RecognizeURL(input)
+	if err != nil {
+		t.Fatalf("RecognizeURL() error: %v", err)
+	}
+	wantURL := "https://workbuddy.link/p/mYevincXs9vPI3Yvpyi9ly?shareId=40dcf1ea-b15a-4ef4-a50b-5a90d8b0f701&ext2=copy_link"
+	if match.NormalizedURL != wantURL {
+		t.Errorf("normalized url = %q, want %q", match.NormalizedURL, wantURL)
+	}
+	if match.Platform != "workbuddy" {
+		t.Errorf("platform = %q, want workbuddy", match.Platform)
+	}
+	if match.ExtractedTitle != "制作像素风格类八方旅人游戏" {
+		t.Errorf("extracted title = %q, want %q", match.ExtractedTitle, "制作像素风格类八方旅人游戏")
+	}
+	if match.Host != "workbuddy.link" {
+		t.Errorf("host = %q", match.Host)
+	}
+}
+
+func TestRecognizeShareInviteTextDomesticPlatforms(t *testing.T) {
+	cases := []struct {
+		name      string
+		input     string
+		platform  string
+		wantURL   string
+		wantTitle string
+	}{
+		{
+			name:      "doubao with prefix",
+			input:     "【豆包】番茄牛腩详细做法\nhttps://www.doubao.com/thread/abc123",
+			platform:  "doubao",
+			wantURL:   "https://www.doubao.com/thread/abc123",
+			wantTitle: "番茄牛腩详细做法",
+		},
+		{
+			name:      "yuanbao with boilerplate",
+			input:     "【腾讯元宝】分享自元宝：帮我写个周报模板\nhttps://yuanbao.tencent.com/chat/1",
+			platform:  "yuanbao",
+			wantURL:   "https://yuanbao.tencent.com/chat/1",
+			wantTitle: "帮我写个周报模板",
+		},
+		{
+			name:      "click to view boilerplate",
+			input:     "点击查看：像素风游戏生成记录 https://workbuddy.link/p/xyz。",
+			platform:  "workbuddy",
+			wantURL:   "https://workbuddy.link/p/xyz",
+			wantTitle: "像素风游戏生成记录",
+		},
+		{
+			name:      "bracket tag and trailing punctuation",
+			input:     "[WorkBuddy] 旅行手账网页\nhttps://workbuddy.link/p/abc）",
+			platform:  "workbuddy",
+			wantURL:   "https://workbuddy.link/p/abc",
+			wantTitle: "旅行手账网页",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			match, err := RecognizeURL(tc.input)
+			if err != nil {
+				t.Fatalf("RecognizeURL() error: %v", err)
+			}
+			if match.Platform != tc.platform {
+				t.Errorf("platform = %q, want %q", match.Platform, tc.platform)
+			}
+			if match.NormalizedURL != tc.wantURL {
+				t.Errorf("normalized url = %q, want %q", match.NormalizedURL, tc.wantURL)
+			}
+			if match.ExtractedTitle != tc.wantTitle {
+				t.Errorf("extracted title = %q, want %q", match.ExtractedTitle, tc.wantTitle)
+			}
+		})
+	}
+}
+
+func TestRecognizeShareInviteTextRejectsUnsafeLinks(t *testing.T) {
+	cases := []struct {
+		name    string
+		input   string
+		wantErr error
+	}{
+		{
+			name:    "non allowlisted domain",
+			input:   "【豆包】好玩的游戏\nhttps://evil.example.com/share/1",
+			wantErr: ErrUnsupportedDomain,
+		},
+		{
+			name:    "http link in invite text",
+			input:   "【元宝】帮我写个文案\nhttp://yuanbao.tencent.com/chat/1",
+			wantErr: ErrInvalidURL,
+		},
+		{
+			name:    "no url at all",
+			input:   "【WorkBuddy】只是一段没有链接的分享文字",
+			wantErr: ErrInvalidURL,
+		},
+		{
+			name:    "userinfo in extracted link",
+			input:   "【WorkBuddy】标题\nhttps://user:pass@workbuddy.link/p/abc",
+			wantErr: ErrInvalidURL,
+		},
+		{
+			name:    "non standard port in extracted link",
+			input:   "【WorkBuddy】标题\nhttps://workbuddy.link:8443/p/abc",
+			wantErr: ErrInvalidURL,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := RecognizeURL(tc.input)
+			if err == nil {
+				t.Fatalf("RecognizeURL(%q) expected error", tc.input)
+			}
+			if !errors.Is(err, tc.wantErr) {
+				t.Errorf("error = %v, want %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestFetchAndExtractFallsBackToExtractedTitle(t *testing.T) {
+	page := `<!DOCTYPE html><html><head></head><body><div id="root"></div><script src="/bundle.js"></script></body></html>`
+	var gotExtracted string
+	res := doFetchAgainstServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(page))
+	}, func(base string) string {
+		return "【WorkBuddy】页面无标题时的回退标题\n" + base + "/p/demo"
+	})
+	gotExtracted = res.TitleHint
+	if res.Status != StatusManualAssist {
+		t.Fatalf("status = %q, want manual_assist", res.Status)
+	}
+	if gotExtracted != "页面无标题时的回退标题" {
+		t.Errorf("title_hint = %q, want %q", gotExtracted, "页面无标题时的回退标题")
 	}
 }
 

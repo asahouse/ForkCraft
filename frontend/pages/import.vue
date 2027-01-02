@@ -21,6 +21,7 @@ interface ImportAnalyzePayload {
   sourceKind: 'file' | 'paste' | 'sample' | 'link'
   sourceUrl?: string
   platformHint?: UCASSourcePlatform | null
+  titleHint?: string
 }
 
 interface FieldErrorItem {
@@ -299,7 +300,8 @@ function handleAnalyze(payload: ImportAnalyzePayload) {
       content: payload.content,
       fileName: payload.fileName,
       sourceUrl: payload.sourceUrl,
-      platformHint: payload.platformHint
+      platformHint: payload.platformHint,
+      titleHint: payload.titleHint
     })
     applyAnalysisResult(result, payload.content)
     if (payload.sourceKind === 'link') {

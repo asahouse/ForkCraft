@@ -7,6 +7,7 @@ export const VALID_SOURCE_PLATFORMS = [
   'qoder',
   'trae',
   'minimax',
+  'workbuddy',
   'claude',
   'chatgpt',
   'cursor',
@@ -673,6 +674,7 @@ export interface AnalyzeImportInput {
   mimeType?: string
   sourceUrl?: string
   platformHint?: UCASSourcePlatform | null
+  titleHint?: string
 }
 
 const FORMAT_LABELS: Record<ImportDetectedFormat, string> = {
@@ -694,6 +696,7 @@ interface PlatformKeywordRule {
 const PLATFORM_KEYWORD_RULES: PlatformKeywordRule[] = [
   { platform: 'qoder', pattern: /\bqoder\b|qoderwork/i },
   { platform: 'trae', pattern: /\btrae\b|trae\.cn|trae\.ai/i },
+  { platform: 'workbuddy', pattern: /workbuddy|codebuddy/i },
   { platform: 'minimax', pattern: /minimax|hailuo|海螺/i },
   { platform: 'cursor', pattern: /\bcursor\b/i },
   { platform: 'deepseek', pattern: /deepseek|深度求索/i },
@@ -1453,12 +1456,32 @@ function analyzeImportContent(input: AnalyzeImportInput): ImportAnalysisResult {
   }
 }
 
+function hasExplicitParsedTitle(input: AnalyzeImportInput, result: ImportAnalysisResult): boolean {
+  const content = input.content ?? ''
+  if (result.detectedFormat === 'html_file') {
+    return extractHtmlTitle(content).trim() !== ''
+  }
+  if (result.detectedFormat.endsWith('_json')) {
+    try {
+      return extractGenericTitleCandidate(JSON.parse(content.trim())) !== ''
+    } catch {
+      return false
+    }
+  }
+  return false
+}
+
 function applyImportInputContext(
   result: ImportAnalysisResult,
   input: AnalyzeImportInput
 ): ImportAnalysisResult {
   const sourceUrl = (input.sourceUrl ?? '').trim()
   if (sourceUrl) result.doc.source_url = sourceUrl
+
+  const titleHint = (input.titleHint ?? '').trim()
+  if (titleHint && !hasExplicitParsedTitle(input, result)) {
+    result.doc.title = truncateRunes(titleHint, MAX_TITLE_RUNES)
+  }
 
   const hint = input.platformHint
   if (isSourcePlatform(hint) && hint !== 'manual') {

@@ -27,9 +27,10 @@ const (
 	PlatformMiniMax = "minimax"
 	PlatformCursor  = "cursor"
 	PlatformZhipu   = "zhipu"
-	PlatformYuanbao = "yuanbao"
-	PlatformWenxin  = "wenxin"
-	PlatformStepfun = "stepfun"
+	PlatformYuanbao  = "yuanbao"
+	PlatformWenxin   = "wenxin"
+	PlatformStepfun  = "stepfun"
+	PlatformWorkBuddy = "workbuddy"
 
 	CategoryHTMLApp      = "html_app"
 	CategoryDocReport    = "doc_report"
@@ -60,9 +61,10 @@ var (
 		PlatformMiniMax:  {},
 		PlatformCursor:   {},
 		PlatformZhipu:    {},
-		PlatformYuanbao:  {},
-		PlatformWenxin:   {},
-		PlatformStepfun:  {},
+		PlatformYuanbao:   {},
+		PlatformWenxin:    {},
+		PlatformStepfun:   {},
+		PlatformWorkBuddy: {},
 	}
 	ValidCategories = map[string]struct{}{
 		CategoryHTMLApp:      {},

@@ -10,9 +10,9 @@ import {
 } from '../models'
 
 describe('models — official icon mapping', () => {
-  it('exposes all 17 official SVG icons', () => {
-    expect(MODEL_ICON_KEYS).toHaveLength(17)
-    expect(MODEL_BRANDS).toHaveLength(17)
+  it('exposes all 18 official SVG icons', () => {
+    expect(MODEL_ICON_KEYS).toHaveLength(18)
+    expect(MODEL_BRANDS).toHaveLength(18)
     for (const brand of MODEL_BRANDS) {
       expect(brand.iconUrl).toBe(`/icons/models/${brand.key}.svg`)
     }
@@ -35,6 +35,8 @@ describe('models — official icon mapping', () => {
     expect(findModelBrand('星火大模型')?.key).toBe('spark')
     expect(findModelBrand('Qoder-CN')?.key).toBe('qoder')
     expect(findModelBrand('Trae-CN')?.key).toBe('trae')
+    expect(findModelBrand('WorkBuddy')?.key).toBe('workbuddy')
+    expect(findModelBrand('codebuddy-v2')?.key).toBe('workbuddy')
     expect(findModelBrand('cursor-small')?.key).toBe('cursor')
   })
 

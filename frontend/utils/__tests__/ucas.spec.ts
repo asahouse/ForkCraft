@@ -670,12 +670,12 @@ describe('analyzeImportFile — UCAS JSON and errors', () => {
   })
 })
 
-describe('platforms — 15 import platforms registry', () => {
-  it('validates all 15 source platforms and matches platform metadata', () => {
-    expect(VALID_SOURCE_PLATFORMS).toHaveLength(15)
-    expect(IMPORT_PLATFORMS).toHaveLength(15)
+describe('platforms — 16 import platforms registry', () => {
+  it('validates all 16 source platforms and matches platform metadata', () => {
+    expect(VALID_SOURCE_PLATFORMS).toHaveLength(16)
+    expect(IMPORT_PLATFORMS).toHaveLength(16)
     expect(IMPORT_PLATFORMS.map((item) => item.id)).toEqual([...VALID_SOURCE_PLATFORMS])
-    expect(CODING_AGENT_PLATFORMS).toHaveLength(6)
+    expect(CODING_AGENT_PLATFORMS).toHaveLength(7)
     expect(CHAT_AGENT_PLATFORMS).toHaveLength(9)
     for (const id of VALID_SOURCE_PLATFORMS) {
       const meta = getImportPlatformMeta(id)
@@ -720,7 +720,10 @@ describe('platforms — recognizeShareUrl', () => {
     ['https://www.minimaxi.com/chat/share/abc123', 'minimax'],
     ['https://www.doubao.com/thread/abc123', 'doubao'],
     ['https://qwen.aliyun.com/share/abc123', 'qwen'],
-    ['https://yb.tencent.com/s/abc123', 'yuanbao']
+    ['https://yb.tencent.com/s/abc123', 'yuanbao'],
+    ['https://workbuddy.link/p/abc123', 'workbuddy'],
+    ['https://www.workbuddy.cn/p/abc123', 'workbuddy'],
+    ['https://codebuddy.ai/p/abc123', 'workbuddy']
   ]
 
   it.each(cases)('recognizes %s as %s', (url, expected) => {
@@ -730,6 +733,55 @@ describe('platforms — recognizeShareUrl', () => {
     expect(result.platform?.label).toBeTruthy()
     expect(result.normalizedUrl).toBeTruthy()
     expect(result.error).toBeUndefined()
+  })
+
+  it('parses WorkBuddy full share copy with newline and 【WorkBuddy】 prefix', () => {
+    const richText =
+      '【WorkBuddy】制作像素风格类八方旅人游戏\nhttps://workbuddy.link/p/mYevincXs9vPI3Yvpyi9ly?shareId=40dcf1ea-b15a-4ef4-a50b-5a90d8b0f701&ext2=copy_link'
+    const result = recognizeShareUrl(richText)
+    expect(result.valid).toBe(true)
+    expect(result.normalizedUrl).toBe(
+      'https://workbuddy.link/p/mYevincXs9vPI3Yvpyi9ly?shareId=40dcf1ea-b15a-4ef4-a50b-5a90d8b0f701&ext2=copy_link'
+    )
+    expect(result.platform?.id).toBe('workbuddy')
+    expect(result.platform?.label).toBe('WorkBuddy')
+    expect(result.extractedTitle).toBe('制作像素风格类八方旅人游戏')
+    expect(result.fromRichText).toBe(true)
+    expect(result.error).toBeUndefined()
+  })
+
+  it('parses Doubao and Yuanbao share copy with platform prefixes and filler phrases', () => {
+    const doubao = recognizeShareUrl(
+      '【豆包】帮我写一份行业研报\n点击查看：https://www.doubao.com/thread/abc123。'
+    )
+    expect(doubao.valid).toBe(true)
+    expect(doubao.platform?.id).toBe('doubao')
+    expect(doubao.extractedTitle).toBe('帮我写一份行业研报')
+    expect(doubao.fromRichText).toBe(true)
+    expect(doubao.normalizedUrl).toBe('https://www.doubao.com/thread/abc123')
+
+    const yuanbao = recognizeShareUrl(
+      '[腾讯元宝] 分享给你：新能源市场分析报告 https://yb.tencent.com/s/abc123'
+    )
+    expect(yuanbao.valid).toBe(true)
+    expect(yuanbao.platform?.id).toBe('yuanbao')
+    expect(yuanbao.extractedTitle).toBe('新能源市场分析报告')
+    expect(yuanbao.fromRichText).toBe(true)
+  })
+
+  it('keeps plain URLs as non-rich text and reports clear errors', () => {
+    const plain = recognizeShareUrl('https://workbuddy.link/p/abc123')
+    expect(plain.valid).toBe(true)
+    expect(plain.fromRichText).toBe(false)
+    expect(plain.extractedTitle).toBeUndefined()
+
+    const httpOnly = recognizeShareUrl('【豆包】标题 http://www.doubao.com/thread/abc123')
+    expect(httpOnly.valid).toBe(false)
+    expect(httpOnly.error).toBe('仅支持 https:// 安全分享链接')
+
+    const noLink = recognizeShareUrl('【WorkBuddy】只有标题没有链接')
+    expect(noLink.valid).toBe(false)
+    expect(noLink.error).toBe('未在输入中识别到 https:// 分享链接')
   })
 
   it('rejects non-https, empty, unsupported and lookalike domains', () => {
@@ -793,6 +845,39 @@ describe('analyzeImportFile — sourceUrl & platformHint passthrough', () => {
     expect(result.doc.source_url).toBe('https://www.doubao.com/thread/abc123')
     expect(result.detectedPlatform).toBeNull()
     expect(result.platformConfidence).toBe('unknown')
+  })
+
+  it('passes titleHint through for non-explicit-title content and respects explicit titles', () => {
+    const markdown = ['User: 帮我做一个像素风小游戏', 'Assistant: 好的，这是结果'].join('\n')
+    const hinted = analyzeImportFile({
+      content: markdown,
+      fileName: 'chat.md',
+      platformHint: 'workbuddy',
+      titleHint: '制作像素风格类八方旅人游戏'
+    })
+    expect(hinted.doc.title).toBe('制作像素风格类八方旅人游戏')
+    expect(hinted.detectedPlatform).toBe('workbuddy')
+    expect(hinted.doc.source_platform).toBe('workbuddy')
+
+    const docWithTitle = {
+      schema_version: '1.0',
+      source_platform: 'workbuddy',
+      title: 'JSON 显式标题',
+      nodes: [{ client_id: 'n1', role: 'user', content: 'hello', artifacts: [] }]
+    }
+    const fromJson = analyzeImportFile({
+      content: JSON.stringify(docWithTitle),
+      titleHint: '分享口令标题'
+    })
+    expect(fromJson.doc.title).toBe('JSON 显式标题')
+
+    const html = '<!DOCTYPE html><html><head><title>网页显式标题</title></head><body></body></html>'
+    const fromHtml = analyzeImportFile({
+      content: html,
+      fileName: 'demo.html',
+      titleHint: '分享口令标题'
+    })
+    expect(fromHtml.doc.title).toBe('网页显式标题')
   })
 
   it('infers newly added platforms from keywords and model names', () => {

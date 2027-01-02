@@ -191,12 +191,13 @@ func TestValidateInvalidDocuments(t *testing.T) {
 	}
 }
 
-func TestValidSourcePlatformsExpandedToFifteen(t *testing.T) {
+func TestValidSourcePlatformsExpandedToSixteen(t *testing.T) {
 	want := []string{
 		PlatformQoder, PlatformTrae, PlatformMiniMax, PlatformCursor,
 		PlatformClaude, PlatformChatGPT,
 		PlatformDeepSeek, PlatformDoubao, PlatformKimi, PlatformQwen,
 		PlatformZhipu, PlatformYuanbao, PlatformWenxin, PlatformStepfun,
+		PlatformWorkBuddy,
 		PlatformManual,
 	}
 	if len(ValidSourcePlatforms) != len(want) {
