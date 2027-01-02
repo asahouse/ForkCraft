@@ -753,7 +753,10 @@ useSeoMeta({
       <main class="fc-browse-main">
         <div class="fc-browse-header">
           <div class="min-w-0">
-            <h1 class="text-[22px] font-black tracking-tight text-[#222222]">发现可运行、可分叉的 AI 作品</h1>
+            <div class="flex items-center gap-2">
+              <h1 class="text-[22px] font-black tracking-tight text-[#222222]">发现作品</h1>
+              <InfoHint text="浏览公开分享的 AI 对话作品，支持在线运行、溯源提示词与一键 Fork 对比。" />
+            </div>
             <p class="mt-1 text-xs text-[#858585]">
               共 {{ totalItems }} 个作品
               <template v-if="activeModelLabel"> · 模型：{{ activeModelLabel }}</template>

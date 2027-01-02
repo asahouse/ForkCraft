@@ -316,9 +316,9 @@ onMounted(async () => {
 <template>
   <div class="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
     <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-      <div>
+      <div class="flex items-center gap-2">
         <h1 class="text-xl font-black text-[#222222]">我的作品</h1>
-        <p class="mt-1 text-xs text-[#606060]">管理你导入的公开作品、仅链接可见页面与私密草稿。</p>
+        <InfoHint text="管理公开作品、仅链接可见页面、私密草稿与收藏列表。" />
       </div>
       <div class="flex min-w-0 flex-wrap items-center gap-2">
         <NuxtLink to="/settings" class="fc-btn fc-btn-secondary fc-btn-sm">账号与密钥</NuxtLink>

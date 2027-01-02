@@ -172,8 +172,9 @@ onMounted(() => {
     <div class="fc-auth-panel">
       <div class="flex items-start justify-between gap-3 border-b border-[#E8E8E8] px-5 py-4">
         <div>
-          <h2 id="fc-auth-title" class="text-base font-bold text-[#222222]">登录 ForkCraft 复刻工坊</h2>
-          <p class="mt-1 text-xs text-[#858585]">登录后可上传对话、保存私有作品并参与多模型对比</p>
+          <h2 id="fc-auth-title" class="text-base font-bold text-[#222222]">
+            {{ activeTab === 'login' ? '登录' : '注册' }}
+          </h2>
         </div>
         <button
           type="button"

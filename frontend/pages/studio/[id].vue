@@ -463,10 +463,8 @@ onMounted(async () => {
         <div class="flex flex-wrap items-center gap-2">
           <h1 class="text-xl font-black text-[#222222]">对比实验室</h1>
           <span class="fc-badge fc-num bg-[#F4F4F4] text-[#606060]">{{ branchLabel }}</span>
+          <InfoHint text="从任意历史轮次分叉，裁剪冗余上下文后并发运行最多 3 个模型并排对比效果与花费。" />
         </div>
-        <p class="mt-1 text-xs text-[#606060]">
-          从任意历史轮次分叉，勾选剔除冗余对话后，并发运行最多 3 个模型并排对比效果与花费。
-        </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button type="button" class="fc-btn fc-btn-secondary fc-btn-sm" @click="battleOpen = true">

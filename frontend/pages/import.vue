@@ -486,16 +486,16 @@ onMounted(() => {
   <div class="mx-auto w-full min-w-0 max-w-[1040px] px-4 py-7 sm:px-6 lg:px-8">
     <header class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
       <div class="min-w-0">
-        <h1
-          ref="pageHeadingRef"
-          tabindex="-1"
-          class="text-2xl font-bold tracking-tight text-[#222222] focus:outline-none"
-        >
-          上传我的 AI 对话作品
-        </h1>
-        <p class="mt-1.5 max-w-[640px] text-sm leading-relaxed text-[#606060]">
-          粘贴对话记录或上传导出文件，系统将在本地完成格式识别、来源确认与隐私脱敏，创建后默认私有保存，稍后还能在对比实验室换模型继续创作。
-        </p>
+        <div class="flex items-center gap-2">
+          <h1
+            ref="pageHeadingRef"
+            tabindex="-1"
+            class="text-2xl font-bold tracking-tight text-[#222222] focus:outline-none"
+          >
+            作品上传
+          </h1>
+          <InfoHint text="支持上传对话文件、粘贴分享链接或文本，在本地完成识别与隐私脱敏后保存为私有作品。" />
+        </div>
       </div>
 
       <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
@@ -506,7 +506,7 @@ onMounted(() => {
           本地解析 · 未提交不上传
         </span>
         <NuxtLink to="/studio/demo" class="text-xs font-medium text-[#FA5C5C] hover:underline">
-          去对比实验室看看 →
+          对比实验室 →
         </NuxtLink>
       </div>
     </header>

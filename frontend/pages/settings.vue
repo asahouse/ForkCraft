@@ -19,7 +19,7 @@ function formatReason(reason: string): string {
   return reasonLabel[reason] || reason
 }
 
-useHead({ title: '账号、密钥与余额 — ForkCraft 复刻工坊' })
+useHead({ title: '账号与密钥 — ForkCraft 复刻工坊' })
 const byok = useByok()
 
 const apiBase = computed(() => String(config.public.apiBase || '/api'))
@@ -165,10 +165,16 @@ onMounted(() => {
 
 <template>
   <div class="mx-auto max-w-[1060px] px-5 py-6">
-    <h1 class="text-2xl font-black text-[#222222]">账号、密钥与余额</h1>
-
-    <div class="mt-4 rounded-[3px] border border-[#BBF7D0] bg-[#ECFDF5] px-4 py-3 text-xs leading-relaxed text-[#166534]">
-      <strong>本地安全承诺：</strong>您填写的模型 API Key <strong>仅保存在当前浏览器本地</strong>，发起对比时仅用于转发当次请求，服务端不保存、不记录任何密钥内容。
+    <div class="flex flex-wrap items-center gap-2">
+      <h1 class="text-2xl font-black text-[#222222]">账号与密钥</h1>
+      <InfoHint
+        text="模型 API Key 仅保存在当前浏览器本地，发起对比时仅用于转发当次请求，服务端不保存、不记录任何密钥内容。"
+        label="本地密钥安全说明"
+      />
+      <span class="inline-flex items-center gap-1 text-[11px] font-medium text-[#15803D]">
+        <span class="h-1.5 w-1.5 rounded-full bg-[#22C55E]" aria-hidden="true"></span>
+        密钥仅存本地
+      </span>
     </div>
 
     <div class="mt-5 grid min-w-0 gap-5 md:grid-cols-2">
