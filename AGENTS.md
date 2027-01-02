@@ -1,6 +1,6 @@
 # AGENTS.md — ForkCraft AI 编码协作总则
 
-本文件是面向所有 AI 编码代理（LLM Agents）与人类开发者的仓库级硬约束入口。完整契约见 [docs/ai_implementation_spec.md](docs/ai_implementation_spec.md)（特别是第 0 章与第 1–5 章），架构与排期背景见 [docs/mvp_prd_and_8week_plan.md](docs/mvp_prd_and_8week_plan.md)。
+本文件是面向所有 AI 编码代理（LLM Agents）与人类开发者的仓库级硬约束入口。人工维护者全景代码导览见 [docs/CODE_WALKTHROUGH.md](docs/CODE_WALKTHROUGH.md)，PM 与体验评核标准见 [docs/pm/UX_PM_RUBRIC.md](docs/pm/UX_PM_RUBRIC.md)，完整契约见 [docs/ai_implementation_spec.md](docs/ai_implementation_spec.md)（特别是第 0 章与第 1–5 章），架构与排期背景见 [docs/mvp_prd_and_8week_plan.md](docs/mvp_prd_and_8week_plan.md)。
 
 ---
 

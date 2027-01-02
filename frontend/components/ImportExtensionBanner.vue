@@ -1,4 +1,8 @@
 <script setup lang="ts">
+// 模块职责：浏览器采集插件引导横幅——展示支持的对话平台清单、三步安装指引，并提供扩展管理页地址的一键复制。
+// 渲染模式：用于 /import/** 工作台（SPA）；网络请求只在 onMounted 发起，SSR 阶段无副作用。
+// 关键数据流：props.apiBase 输入；无 emits；平台列表来自 Go 公开接口 /v1/public/extension/adapters，
+//   失败/超时静默回退到静态兜底列表，横幅永远完整可用。
 import { getModelIconUrl } from '~/utils/models'
 
 const props = withDefaults(
@@ -22,6 +26,7 @@ interface AdaptersEnvelope {
   } | null
 }
 
+// 静态兜底平台列表：接口不可用时首屏也能完整展示六个支持平台，避免横幅出现空态。
 const FALLBACK_PLATFORMS: ExtensionPlatform[] = [
   { platform: 'deepseek', label: 'DeepSeek' },
   { platform: 'doubao', label: '豆包' },
@@ -33,17 +38,23 @@ const FALLBACK_PLATFORMS: ExtensionPlatform[] = [
 
 const KNOWN_LABELS = new Map(FALLBACK_PLATFORMS.map((item) => [item.platform, item.label]))
 const ADAPTERS_TIMEOUT_MS = 6000
+// chrome:// 协议地址被浏览器禁止从网页直接跳转（安全限制），只能复制后由用户粘贴到地址栏——
+// 这就是下方「复制地址」按钮存在的原因。
 const EXTENSIONS_URL = 'chrome://extensions'
 
 const platforms = ref<ExtensionPlatform[]>([...FALLBACK_PLATFORMS])
 const guideOpen = ref(false)
 const copied = ref(false)
 
+// 两个待清理资源的句柄：在途请求的 AbortController 与「已复制」文案的复位定时器，卸载时统一释放。
 let adaptersController: AbortController | null = null
 let copyTimer: ReturnType<typeof setTimeout> | null = null
 
 const resolvedApiBase = computed(() => (props.apiBase || '/api').replace(/\/+$/, ''))
 
+// 后端列表清洗：仅信封 code===0 才采信；platform 统一小写去重；
+// 已知平台强制用本地统一文案（保证展示口径一致），未知平台回退后端 label 或 platform id；
+// 清洗后为空则整体回退静态列表——任何异常输入都不会让横幅缺内容。
 function normalizePlatforms(payload: AdaptersEnvelope | null): ExtensionPlatform[] {
   const list = payload?.code === 0 ? payload.data?.platforms : null
   if (!Array.isArray(list)) return [...FALLBACK_PLATFORMS]
@@ -61,6 +72,8 @@ function normalizePlatforms(payload: AdaptersEnvelope | null): ExtensionPlatform
   return result.length > 0 ? result : [...FALLBACK_PLATFORMS]
 }
 
+// 拉取平台适配器列表：AbortController + 6 秒超时兜底；失败/超时静默保留兜底列表（不打扰用户），
+// finally 中必清超时定时器，成功路径也不残留。
 async function loadAdapters() {
   adaptersController = new AbortController()
   const timer = setTimeout(() => adaptersController?.abort(), ADAPTERS_TIMEOUT_MS)
@@ -79,6 +92,8 @@ async function loadAdapters() {
   }
 }
 
+// 复制成功反馈 1.8 秒后自动复位；重复点击先清旧定时器再重开，避免旧定时器提前把新反馈复位。
+// 剪贴板 API 失败（无权限/非安全上下文）时不显示「已复制」，不误导用户。
 async function copyExtensionsUrl() {
   try {
     await navigator.clipboard.writeText(EXTENSIONS_URL)
@@ -96,6 +111,7 @@ onMounted(() => {
   void loadAdapters()
 })
 
+// 卸载清理：中止在途请求（防止卸载后继续 setState）+ 清掉复制反馈定时器，杜绝泄漏。
 onBeforeUnmount(() => {
   adaptersController?.abort()
   if (copyTimer) clearTimeout(copyTimer)

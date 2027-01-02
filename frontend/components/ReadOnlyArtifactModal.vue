@@ -165,7 +165,7 @@ onBeforeUnmount(() => {
       @click.self="emit('close')"
     >
       <div class="flex h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-[4px] border border-[#DADADA] bg-white shadow-xl">
-        <header class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#E8E8E8] bg-[#FAFAFA] px-4 py-3">
+        <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#E8E8E8] bg-[#FAFAFA] px-4 py-3">
           <div class="flex min-w-0 flex-wrap items-center gap-2">
             <span
               class="fc-badge"
@@ -186,6 +186,7 @@ onBeforeUnmount(() => {
                 type="button"
                 class="fc-btn fc-btn-sm"
                 :class="activeTab === 'primary' ? '!border-[#222222] !bg-[#222222] !text-white' : ''"
+                :aria-pressed="activeTab === 'primary'"
                 @click="activeTab = 'primary'"
               >
                 源码视图
@@ -194,6 +195,7 @@ onBeforeUnmount(() => {
                 type="button"
                 class="fc-btn fc-btn-sm"
                 :class="activeTab === 'secondary' ? '!border-[#FA5C5C] !bg-[#FA5C5C] !text-white' : ''"
+                :aria-pressed="activeTab === 'secondary'"
                 @click="activeTab = 'secondary'"
               >
                 沙箱预览
@@ -205,6 +207,7 @@ onBeforeUnmount(() => {
                 type="button"
                 class="fc-btn fc-btn-sm"
                 :class="activeTab === 'primary' ? '!border-[#222222] !bg-[#222222] !text-white' : ''"
+                :aria-pressed="activeTab === 'primary'"
                 @click="activeTab = 'primary'"
               >
                 阅读模式
@@ -213,6 +216,7 @@ onBeforeUnmount(() => {
                 type="button"
                 class="fc-btn fc-btn-sm"
                 :class="activeTab === 'secondary' ? '!border-[#222222] !bg-[#222222] !text-white' : ''"
+                :aria-pressed="activeTab === 'secondary'"
                 @click="activeTab = 'secondary'"
               >
                 原始文本
@@ -226,7 +230,7 @@ onBeforeUnmount(() => {
               关闭
             </button>
           </div>
-        </header>
+        </div>
 
         <div class="min-h-0 flex-1 overflow-auto bg-white">
           <!-- HTML: CodeMirror 6 只读编辑器 -->

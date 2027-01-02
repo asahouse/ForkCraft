@@ -1,3 +1,23 @@
+// 模块职责：多模型并发回放（Replay）SSE 网关——对同一对话祖先链并发调用至多 3 个
+// 上游模型平台，将各槽位的增量输出扇入为单条 SSE 响应，并负责积分预扣/结算、
+// 产物提取入库与项目 is_verified 推荐门槛解锁。
+// 调用链路：POST /api/v1/projects/{id}/replay/stream（Nginx 直代理 Go，关闭缓冲）
+//
+//	→ ReplayHandler.Replay → repo（祖先链/回放节点/产物落库）
+//	→ billing.Ledger（FOR UPDATE 行锁预扣与退款）+ billing.RunLocker（每用户单飞锁）
+//	→ llm.Client.StreamChat（各上游模型平台流式 HTTP）。
+//
+// 关键不变量 / 安全边界：
+//   - SSE 扇入：N 个 worker goroutine 只写缓冲 channel，主 goroutine 独占顺序写帧
+//     并 Flush；子 goroutine 绝不触碰 http.ResponseWriter（并发写会撕裂帧）。
+//   - 单路失败不传染：某槽位超时/报错只终结自身 slotCtx，兄弟模型继续流式输出。
+//   - 断连即停：streamCtx 派生自请求 ctx，客户端断连或写帧失败即级联 cancel 所有
+//     上游 LLM HTTP 请求（目标 200ms 内中止），避免 Token 持续空烧。
+//   - 退款兜底：结算在 Ledger 内部固定使用 context.Background()+5s 超时——断连后
+//     请求 ctx 已死，若复用会导致退款事务被取消、用户资金受损。
+//   - BYOK 零存储零日志：密钥仅经 X-BYOK-Config 头瞬态传入，只存在于局部变量，
+//     绝不写入 DB/Redis/磁盘或任何级别日志。
+
 package handler
 
 import (
@@ -27,6 +47,7 @@ import (
 	"forkcraft/backend/internal/ucas"
 )
 
+// 容量与超时护栏：整体 120s、单槽 60s；单槽超时只裁掉自身，不影响整场回放。
 const (
 	replayMaxTargets        = 3
 	replayMaxBodyBytes      = 1 << 20
@@ -201,6 +222,7 @@ type allDonePayload struct {
 
 // Replay handles POST /api/v1/projects/{id}/replay/stream.
 func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
+	// 步骤 1：鉴权、路径/请求体限额与参数规范化校验。
 	reqID := httpx.RequestIDFromContext(r.Context())
 	ownerID, ok := auth.UserIDFromContext(r.Context())
 	if !ok {
@@ -214,30 +236,12 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, replayMaxBodyBytes)
-	var req replayRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			httpx.WriteErrorWithMessage(w, http.StatusBadRequest, httpx.CodeBadRequest, reqID, "request body too large")
-			return
-		}
-		httpx.WriteErrorWithMessage(w, http.StatusBadRequest, httpx.CodeBadRequest, reqID, "invalid JSON body")
+	req, byok, ok := parseAndValidateReplayRequest(w, r, reqID)
+	if !ok {
 		return
 	}
 
-	normalizeReplayRequest(&req)
-	if msg := validateReplayRequest(&req); msg != "" {
-		httpx.WriteErrorWithMessage(w, http.StatusBadRequest, httpx.CodeBadRequest, reqID, msg)
-		return
-	}
-
-	byok, err := parseBYOKConfig(r.Header.Get("X-BYOK-Config"))
-	if err != nil {
-		httpx.WriteErrorWithMessage(w, http.StatusBadRequest, httpx.CodeBadRequest, reqID, "invalid X-BYOK-Config header")
-		return
-	}
-
+	// 步骤 2：归属校验（仅项目所有者可回放）并加载按 pruned_node_ids 剪枝后的祖先链。
 	project, err := h.store.GetProjectForOwner(r.Context(), projectID, ownerID)
 	if err != nil {
 		writeStoreError(w, reqID, err)
@@ -254,6 +258,8 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 步骤 3：每用户单飞锁（Redis 实现，故障降级内存锁；TTL 覆盖总时长+余量），
+	// 拒绝同一用户并发跑多场对比，防止积分与上游配额被并行放大消耗。
 	if h.locker != nil {
 		release, acquired, lockErr := h.locker.Acquire(r.Context(), ownerID, replayTotalTimeout+15*time.Second)
 		if lockErr != nil {
@@ -268,56 +274,21 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 		defer release()
 	}
 
+	// outcome 由各 worker goroutine 并发写入、结算与收尾读取，必须用 mu 保护。
 	var (
 		mu      sync.Mutex
 		outcome = make(map[string]string, len(req.Targets))
 	)
 
-	platformSlots := make(map[string]struct{})
-	if req.BillingMode == "credits" {
-		for _, t := range req.Targets {
-			if t.Provider != llm.ProviderBYOK {
-				platformSlots[t.SlotID] = struct{}{}
-			}
-		}
+	// 步骤 4：credits 模式下按“平台槽位”预扣积分并注册结算函数（详见 holdReplayCredits）。
+	settleCredits, ok := h.holdReplayCredits(w, r, ownerID, reqID, req, &mu, outcome)
+	if !ok {
+		return
 	}
-	heldAmount := 0
-	var settleOnce sync.Once
-	settleCredits := func() {}
-	if len(platformSlots) > 0 && h.ledger != nil {
-		heldAmount = len(platformSlots) * 2
-		if _, err := h.ledger.HoldCredits(r.Context(), ownerID, heldAmount, billing.ReasonReplayHold, reqID); err != nil {
-			if errors.Is(err, billing.ErrInsufficientCredits) {
-				httpx.WriteErrorWithMessage(w, http.StatusPaymentRequired, httpx.CodeInsufficientCredits, reqID,
-					"平台积分余额不足，请先兑换充值卡密或切换为自有 API Key")
-				return
-			}
-			writeStoreError(w, reqID, err)
-			return
-		}
-		settleCredits = func() {
-			settleOnce.Do(func() {
-				mu.Lock()
-				actual := 0
-				for slot := range platformSlots {
-					if outcome[slot] == "completed" {
-						actual += 2
-					}
-				}
-				mu.Unlock()
-				if actual > heldAmount {
-					actual = heldAmount
-				}
-				if _, err := h.ledger.SettleCredits(ownerID, heldAmount, actual, reqID); err != nil {
-					h.loggerOrDefault().Warn("replay_settle_failed", "request_id", reqID)
-				}
-			})
-		}
-		// SettleCredits uses its own background context, so client disconnects
-		// still refund the unused hold.
-		defer settleCredits()
-	}
+	defer settleCredits()
 
+	// 步骤 5：组装上游 messages（祖先链 + 本轮 prompt），并先落库用户节点——
+	// 各模型的 assistant 分支都挂到该节点下，形成回放树。
 	messages := make([]llm.Message, 0, len(chain)+1)
 	for _, node := range chain {
 		role := node.Role
@@ -339,6 +310,8 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 步骤 6：切换为 SSE 响应（X-Accel-Buffering:no 配合 Nginx 关闭缓冲），
+	// 建立“worker → 缓冲 channel → 主 goroutine 顺序写帧”的扇入管道。
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		httpx.WriteError(w, http.StatusInternalServerError, httpx.CodeInternal, reqID)
@@ -351,6 +324,8 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
+	// streamCtx 挂在请求 ctx 下：客户端断连、总超时或写帧失败触发的 cancel 都会
+	// 级联中止所有槽位的上游 HTTP 调用（断连即停，目标 200ms 内停止烧 Token）。
 	streamCtx, cancel := context.WithTimeout(r.Context(), replayTotalTimeout)
 	defer cancel()
 
@@ -359,6 +334,8 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 		slots = append(slots, target.SlotID)
 	}
 
+	// 唯一写帧出口：仅由主 goroutine 调用（写 ResponseWriter 非并发安全）；
+	// 写失败视为客户端断连，立即 cancel 终止全部上游调用，后续帧静默丢弃。
 	writeFailed := false
 	emitFrame := func(event string, payload any) {
 		if writeFailed {
@@ -374,15 +351,18 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 
 	emitFrame("run_start", runStartPayload{UserNodeID: userNodeID, Slots: slots})
 
+	// 缓冲 channel 解耦生产/消费速度；worker 只投递事件，绝不直接写 w。
 	eventCh := make(chan SSEEvent, 128)
 	var wg sync.WaitGroup
 
+	// 步骤 7：并发流式调用——每槽独立 goroutine + 独立 60s 超时，
+	// 单槽失败只记入 outcome，不 cancel 兄弟槽位（单路失败不传染）。
 	for _, target := range req.Targets {
 		wg.Add(1)
 		go func(t replayTarget) {
 			defer wg.Done()
 			completed := h.runSlot(
-				r.Context(), streamCtx, project, &req, t, userNodeID,
+				r.Context(), streamCtx, project, req, t, userNodeID,
 				messages, byok, eventCh,
 			)
 			mu.Lock()
@@ -395,11 +375,13 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 		}(target)
 	}
 
+	// 全部 worker 退出后关闭 channel，让下方主循环的 range 自然结束。
 	go func() {
 		wg.Wait()
 		close(eventCh)
 	}()
 
+	// 主 goroutine 顺序消费并写帧 + Flush，保证 SSE 帧不交叉。
 	for evt := range eventCh {
 		emitFrame(evt.Type, evt.Payload)
 	}
@@ -422,8 +404,11 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 	}
 	mu.Unlock()
 
+	// 步骤 8：显式结算（defer 中 sync.Once 兜底）：完成槽位实扣、失败槽位退款。
 	settleCredits()
 
+	// ≥2 个不同 provider/model 成功回放才解锁 is_verified 推荐门槛；
+	// 用独立 background ctx，客户端此刻可能已断连，不能让请求 ctx 打断该写入。
 	if verifier, ok := h.store.(projectVerifierStore); ok && len(succeededModels) >= 2 {
 		verifyCtx, cancelVerify := context.WithTimeout(context.Background(), 5*time.Second)
 		if err := verifier.MarkProjectVerified(verifyCtx, project.ID); err != nil {
@@ -435,6 +420,7 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 		cancelVerify()
 	}
 
+	// 步骤 9：广播 all_done 收尾；余额查询失败降级为 0，不阻塞整场响应。
 	balanceAfter, balErr := h.store.GetUserCreditBalance(r.Context(), ownerID)
 	if balErr != nil {
 		balanceAfter = 0
@@ -447,6 +433,96 @@ func (h *ReplayHandler) Replay(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// parseAndValidateReplayRequest 限长读取并解码回放请求体，做规范化、白名单校验
+// 与 BYOK 头解析。失败时自行写错误响应并返回 ok=false，调用方直接 return。
+// BYOK 凭证仅解码到内存 map 并透传给 runSlot，全程不落库、不打日志。
+func parseAndValidateReplayRequest(w http.ResponseWriter, r *http.Request, reqID string) (*replayRequest, map[string]byokCredential, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, replayMaxBodyBytes)
+	var req replayRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			httpx.WriteErrorWithMessage(w, http.StatusBadRequest, httpx.CodeBadRequest, reqID, "request body too large")
+			return nil, nil, false
+		}
+		httpx.WriteErrorWithMessage(w, http.StatusBadRequest, httpx.CodeBadRequest, reqID, "invalid JSON body")
+		return nil, nil, false
+	}
+
+	normalizeReplayRequest(&req)
+	if msg := validateReplayRequest(&req); msg != "" {
+		httpx.WriteErrorWithMessage(w, http.StatusBadRequest, httpx.CodeBadRequest, reqID, msg)
+		return nil, nil, false
+	}
+
+	byok, err := parseBYOKConfig(r.Header.Get("X-BYOK-Config"))
+	if err != nil {
+		httpx.WriteErrorWithMessage(w, http.StatusBadRequest, httpx.CodeBadRequest, reqID, "invalid X-BYOK-Config header")
+		return nil, nil, false
+	}
+	return &req, byok, true
+}
+
+// holdReplayCredits 在 credits 模式下按“平台槽位”每槽预扣 2 积分（Ledger 内
+// FOR UPDATE 行锁事务，整数积分）；BYOK 槽位烧用户自己的 Key，不占平台积分。
+// 返回的 settle 函数按 outcome（mu 保护）统计完成槽位实扣、其余退款；无平台槽位
+// 或未注入 Ledger 时返回 no-op。预扣失败自行写错误响应并返回 ok=false。
+// 调用方必须 defer settle()：sync.Once 保证显式调用 + defer 兜底不重复退款；
+// SettleCredits 内部固定 background ctx，客户端断连后未完成槽位仍会退款。
+func (h *ReplayHandler) holdReplayCredits(
+	w http.ResponseWriter,
+	r *http.Request,
+	ownerID, reqID string,
+	req *replayRequest,
+	mu *sync.Mutex,
+	outcome map[string]string,
+) (settle func(), ok bool) {
+	platformSlots := make(map[string]struct{})
+	if req.BillingMode == "credits" {
+		for _, t := range req.Targets {
+			if t.Provider != llm.ProviderBYOK {
+				platformSlots[t.SlotID] = struct{}{}
+			}
+		}
+	}
+	if len(platformSlots) == 0 || h.ledger == nil {
+		return func() {}, true
+	}
+
+	heldAmount := len(platformSlots) * 2
+	if _, err := h.ledger.HoldCredits(r.Context(), ownerID, heldAmount, billing.ReasonReplayHold, reqID); err != nil {
+		if errors.Is(err, billing.ErrInsufficientCredits) {
+			httpx.WriteErrorWithMessage(w, http.StatusPaymentRequired, httpx.CodeInsufficientCredits, reqID,
+				"平台积分余额不足，请先兑换充值卡密或切换为自有 API Key")
+			return nil, false
+		}
+		writeStoreError(w, reqID, err)
+		return nil, false
+	}
+
+	var settleOnce sync.Once
+	return func() {
+		settleOnce.Do(func() {
+			mu.Lock()
+			actual := 0
+			for slot := range platformSlots {
+				if outcome[slot] == "completed" {
+					actual += 2
+				}
+			}
+			mu.Unlock()
+			if actual > heldAmount {
+				actual = heldAmount
+			}
+			if _, err := h.ledger.SettleCredits(ownerID, heldAmount, actual, reqID); err != nil {
+				h.loggerOrDefault().Warn("replay_settle_failed", "request_id", reqID)
+			}
+		})
+	}, true
+}
+
+// runSlot 是单槽 worker：流式调用上游 → 提取产物 → 落库 assistant 节点 → 投递指标。
+// 返回是否完成（供积分结算按槽计费）；只向 eventCh 投递事件，绝不直接写 ResponseWriter。
 func (h *ReplayHandler) runSlot(
 	parentCtx context.Context,
 	streamCtx context.Context,
@@ -460,6 +536,8 @@ func (h *ReplayHandler) runSlot(
 ) bool {
 	log := h.loggerOrDefault()
 
+	// 投递同时监听两个 ctx：断连/超时后立即放弃发送并让上游回调链退出，
+	// 避免 channel 满时 worker 永久阻塞造成 goroutine 泄漏。
 	emit := func(evt SSEEvent) bool {
 		select {
 		case eventCh <- evt:
@@ -471,6 +549,7 @@ func (h *ReplayHandler) runSlot(
 		}
 	}
 
+	// 失败日志只记录错误码与槽位元数据，绝不含 API Key 或请求体。
 	fail := func(code string) bool {
 		log.Warn("replay_slot_failed",
 			"request_id", httpx.RequestIDFromContext(parentCtx),
@@ -486,6 +565,7 @@ func (h *ReplayHandler) runSlot(
 		return false
 	}
 
+	// BYOK 槽位使用请求头带来的瞬态凭证；平台槽位使用服务端环境变量密钥。
 	var baseURL, apiKey string
 	if target.Provider == llm.ProviderBYOK {
 		cred, ok := byok[target.SlotID]
@@ -502,6 +582,8 @@ func (h *ReplayHandler) runSlot(
 		}
 	}
 
+	// 单槽 60s 超时派生自 streamCtx：单槽超时不波及兄弟槽位，
+	// 而整体超时/客户端断连会级联中止本槽的上游 HTTP。
 	slotCtx, cancelSlot := context.WithTimeout(streamCtx, replaySlotTimeout)
 	defer cancelSlot()
 
@@ -522,6 +604,8 @@ func (h *ReplayHandler) runSlot(
 
 	result, err := h.client.StreamChat(slotCtx, baseURL, apiKey, target.ModelName, messages, cb)
 	if err != nil {
+		// 客户端已断连（parentCtx 取消）时静默返回：不再发错误帧，退款交给结算兜底；
+		// 其余失败仅为本槽发 run_error，其他槽位继续运行。
 		if parentCtx.Err() != nil {
 			return false
 		}
@@ -542,6 +626,8 @@ func (h *ReplayHandler) runSlot(
 		costCredits = llm.CalcCostCredits(estCostCNY)
 	}
 
+	// 从回复中提取 HTML 等产物并落库；渲染交由独立沙盒根域名（带签名限时 token），
+	// 与主站物理隔离。产物保存失败只降级（无产物），不判整槽失败。
 	artifactID := ""
 	if arts := artifact.ExtractFromContent(result.Content, project.Category); len(arts) > 0 {
 		chosen := chooseReplayArtifact(arts)
@@ -564,6 +650,7 @@ func (h *ReplayHandler) runSlot(
 		}
 	}
 
+	// 落库完整回复与用量指标，成为回放树上挂在用户节点下的 assistant 分支。
 	assistantID, err := h.store.InsertAssistantReplayNode(streamCtx, repo.AssistantReplayNode{
 		ProjectID:     project.ID,
 		ParentNodeID:  userNodeID,
@@ -602,6 +689,8 @@ func (h *ReplayHandler) runSlot(
 	return true
 }
 
+// replaySandboxURL 生成指向独立沙盒根域名的渲染地址，附 HMAC-SHA256 限时 token
+// 绑定 artifactID，防止未授权枚举他人产物。
 func (h *ReplayHandler) replaySandboxURL(artifactID string) string {
 	origin := strings.TrimRight(strings.TrimSpace(h.cfg.SandboxOrigin), "/")
 	if origin == "" {
@@ -615,6 +704,7 @@ func (h *ReplayHandler) replaySandboxURL(artifactID string) string {
 	return base + "?t=" + url.QueryEscape(token) + "&exp=" + strconv.FormatInt(exp, 10)
 }
 
+// chooseReplayArtifact 优先选 HTML 产物：工作台预览以可渲染页面为第一目标。
 func chooseReplayArtifact(arts []ucas.Artifact) ucas.Artifact {
 	for _, a := range arts {
 		if a.ArtifactType == ucas.ArtifactHTML {
@@ -654,6 +744,8 @@ func normalizeReplayRequest(req *replayRequest) {
 	}
 }
 
+// validateReplayRequest 白名单式校验：slot_id 去重且仅允许字母数字_-（会进入
+// SSE JSON 与前端渲染 key），provider 必须受支持，模型数 1~3。
 func validateReplayRequest(req *replayRequest) string {
 	if req.UserPrompt == "" {
 		return "user_prompt is required"
@@ -702,6 +794,8 @@ func isSafeSlotID(s string) bool {
 	return true
 }
 
+// parseBYOKConfig 解析 X-BYOK-Config 头：base64(JSON 的 slot→凭证映射)。
+// 结果只驻留内存并瞬态透传上游，绝不持久化或写日志；64KB 上限防头部滥用。
 func parseBYOKConfig(rawHeader string) (map[string]byokCredential, error) {
 	rawHeader = strings.TrimSpace(rawHeader)
 	if rawHeader == "" {
@@ -726,6 +820,8 @@ func parseBYOKConfig(rawHeader string) (map[string]byokCredential, error) {
 	return cfg, nil
 }
 
+// decodeBase64Flexible 兼容标准/URL-safe、带/不带 padding 四种 base64 变体，
+// 适配前端与 Chrome 插件不同的编码器实现。
 func decodeBase64Flexible(s string) ([]byte, error) {
 	encodings := []*base64.Encoding{
 		base64.StdEncoding,

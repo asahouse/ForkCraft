@@ -1,8 +1,12 @@
 package repo
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
+
+	"forkcraft/backend/internal/db"
 )
 
 func TestSanitizeSourcePlatform(t *testing.T) {
@@ -157,5 +161,39 @@ func TestRedactTallyAggregation(t *testing.T) {
 	tally.mask("no hits here")
 	if tally.TotalHits != 3 {
 		t.Errorf("TotalHits changed on clean text: %d", tally.TotalHits)
+	}
+}
+
+func TestUpdateProjectMetaValidationErrorsAreTyped(t *testing.T) {
+	longSummary := strings.Repeat("长", 501)
+	cases := []struct {
+		name          string
+		title         string
+		category      string
+		summary       *string
+		defaultNodeID *string
+	}{
+		{name: "empty title without default node"},
+		{name: "title too long", title: strings.Repeat("长", 201)},
+		{name: "invalid category", title: "标题", category: "not_a_category"},
+		{name: "summary too long", title: "标题", summary: &longSummary},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := UpdateProjectMeta(context.Background(), nil, "p", "o", tc.title, tc.category, nil, tc.summary, tc.defaultNodeID)
+			if !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("err = %v, want wrapped ErrInvalidInput", err)
+			}
+		})
+	}
+}
+
+func TestUpdateProjectMetaStoreErrorIsNotInvalidInput(t *testing.T) {
+	_, err := UpdateProjectMeta(context.Background(), nil, "p", "o", "合法标题", "", nil, nil, nil)
+	if errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("store error misclassified as ErrInvalidInput: %v", err)
+	}
+	if !errors.Is(err, db.ErrNotConfigured) {
+		t.Fatalf("err = %v, want db.ErrNotConfigured", err)
 	}
 }

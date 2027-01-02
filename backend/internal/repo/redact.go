@@ -1,3 +1,15 @@
+// 模块职责：对 owner 的草稿项目做二次 PII/密钥脱敏（发布前复扫），原地覆写文本并返回命中统计。
+// 调用链路：handler/projects.go（发布前复扫入口）→ RedactProjectForOwner → PostgreSQL
+//
+//	projects / conversation_nodes / artifacts（单事务，失败整体回滚）。
+//
+// 关键不变量 / 安全边界：
+//   - 为什么发布前要重扫：导入时的首次脱敏之后，用户可能继续编辑草稿或回放追加
+//     新内容，旧脱敏结果不再可信；公开前必须对最新全文再跑一遍 redactor（服务端
+//     兜底，不信任前端）。
+//   - 替换的只是命中的敏感片段（密钥/PII → 掩码占位符），其余文本原样保留。
+//   - 仅 owner 可触发（WHERE owner_id 匹配 + FOR UPDATE 行锁）；统计只保留计数，
+//     原文与掩码结果绝不写日志或额外存储（BYOK/隐私红线的延伸）。
 package repo
 
 import (
@@ -12,11 +24,14 @@ import (
 
 // redactTally aggregates masking results across many text fields.
 // Only counts are retained; raw or masked text is never stored here.
+// 跨字段累计命中数；ByCategory 惰性初始化，无命中时保持 nil（返回前补空 map）。
 type redactTally struct {
 	TotalHits  int
 	ByCategory map[string]int
 }
 
+// mask 返回脱敏后的文本并累计统计。Mask 自带总命中数；分类明细需要再 Scan
+// 一次原文，故仅在有命中时才付出这次额外扫描的开销。
 func (t *redactTally) mask(text string) string {
 	masked, stats := redactor.Mask(text)
 	hits := stats.SecretsMasked + stats.PIIMasked
@@ -36,6 +51,7 @@ func (t *redactTally) mask(text string) string {
 // RedactProjectForOwner re-runs PII/secret masking over the owner's draft
 // project (title, summary, node content/reasoning, artifact title/source)
 // inside a single transaction and returns aggregate hit counts.
+// 事务保证"要么全部字段完成复扫，要么维持原状"，不会出现半脱敏的草稿被发布。
 func RedactProjectForOwner(ctx context.Context, pool *db.Pool, projectID, ownerID string) (int, map[string]int, error) {
 	raw := pool.Raw()
 	if raw == nil {
@@ -48,6 +64,8 @@ func RedactProjectForOwner(ctx context.Context, pool *db.Pool, projectID, ownerI
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// 步骤 1：锁定项目行并校验归属。FOR UPDATE 防止并发编辑/重复复扫与本事务
+	// 交错写；非 owner、不存在或非法 UUID（22P02）统一 ErrNotFound，不泄露存在性。
 	var title string
 	var summary *string
 	err = tx.QueryRow(ctx,
@@ -63,6 +81,7 @@ func RedactProjectForOwner(ctx context.Context, pool *db.Pool, projectID, ownerI
 		return 0, nil, err
 	}
 
+	// 步骤 2：先在内存脱敏标题/摘要（暂不回写，projects 行最后统一 UPDATE）。
 	var tally redactTally
 	newTitle := tally.mask(title)
 	var newSummary *string
@@ -71,6 +90,9 @@ func RedactProjectForOwner(ctx context.Context, pool *db.Pool, projectID, ownerI
 		newSummary = &s
 	}
 
+	// 步骤 3：遍历全部会话节点，收集 content/reasoning 有实际变化的更新。
+	// pgx 事务绑定单条连接，结果集未读完并 Close 前不能在同连接上 Exec，
+	// 因此必须"先读完攒批、关闭 rows、再逐条 UPDATE"。
 	nodeRows, err := tx.Query(ctx,
 		`SELECT id::text, content, reasoning FROM conversation_nodes WHERE project_id = $1::uuid`,
 		projectID,
@@ -109,6 +131,7 @@ func RedactProjectForOwner(ctx context.Context, pool *db.Pool, projectID, ownerI
 	}
 	nodeRows.Close()
 
+	// 步骤 4：只回写有差异的节点行，避免全量 UPDATE 的写放大与无谓行版本膨胀。
 	for _, u := range nodeUpdates {
 		if _, err := tx.Exec(ctx,
 			`UPDATE conversation_nodes SET content = $1, reasoning = $2 WHERE id = $3::uuid`,
@@ -118,6 +141,8 @@ func RedactProjectForOwner(ctx context.Context, pool *db.Pool, projectID, ownerI
 		}
 	}
 
+	// 步骤 5：同样"读完攒批再写"处理产物 title/source_code——源码中硬编码的
+	// 密钥/内网地址是导入文档最常见的泄露点，必须与正文一起复扫。
 	artRows, err := tx.Query(ctx,
 		`SELECT id::text, title, source_code FROM artifacts WHERE project_id = $1::uuid`,
 		projectID,
@@ -159,6 +184,7 @@ func RedactProjectForOwner(ctx context.Context, pool *db.Pool, projectID, ownerI
 	}
 	artRows.Close()
 
+	// 步骤 6：回写有差异的产物行。
 	for _, u := range artUpdates {
 		if _, err := tx.Exec(ctx,
 			`UPDATE artifacts SET title = $1, source_code = $2 WHERE id = $3::uuid`,
@@ -168,6 +194,8 @@ func RedactProjectForOwner(ctx context.Context, pool *db.Pool, projectID, ownerI
 		}
 	}
 
+	// 步骤 7：回写项目标题/摘要；若命中只发生在子表（节点/产物），也 touch
+	// updated_at，让前端能感知"复扫已执行且草稿已变更"。
 	titleChanged := newTitle != title
 	summaryChanged := summary != nil && newSummary != nil && *newSummary != *summary
 	if titleChanged || summaryChanged {
@@ -186,6 +214,7 @@ func RedactProjectForOwner(ctx context.Context, pool *db.Pool, projectID, ownerI
 		}
 	}
 
+	// 步骤 8：提交，全部脱敏结果一次性生效；此前任何失败都已整体回滚。
 	if err := tx.Commit(ctx); err != nil {
 		return 0, nil, err
 	}

@@ -1,7 +1,13 @@
 // SPEC-05：POST SSE 复用流消费器。
 // 使用 fetch + ReadableStream + AbortController（严禁原生 EventSource，因其不支持 POST Body 与自定义 BYOK Header）。
+// 模块职责：多模型并发对比的 SSE 消费器 —— POST 发起回放、增量帧解析、事件严格校验、分类回调与中止控制。
+// 渲染模式：SPA 专用（/studio/** 关闭 SSR）；模块顶层无 DOM 访问，但 streamReplay 只应在浏览器中调用。
+// 关键数据流：fetch POST → Go 将多路上游输出扇入后顺序写帧 → SSEFrameParser 组帧 → parseReplayEvent 白名单校验 → dispatch 回调驱动各槽位 UI。
+// 状态机：start(isStreaming=true) → completed / aborted / unauthorized / insufficient_credits / rate_limited / error → finally 复位 isStreaming；同一实例拒绝并发 start。
+// 安全边界：BYOK 仅经 X-BYOK-Config 头瞬态发送（拒绝含 CR/LF 的值防头注入）；产物 sandbox_url 必须与配置沙盒域 origin 完全一致才被接受，沙盒 iframe 不授予同源权限。
 import { ref } from 'vue'
 
+// ==================== 1. 事件契约与类型定义 ====================
 export const REPLAY_EVENT_TYPES = [
   'run_start',
   'reasoning_delta',
@@ -128,6 +134,7 @@ export interface ReplayStreamOptions {
   fetchImpl?: typeof fetch
 }
 
+// ==================== 2. 字段校验器与沙盒 URL 白名单 ====================
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -200,6 +207,7 @@ export function validateSandboxUrl(raw: unknown, sandboxOrigin: string): boolean
   const protocolAllowed =
     protocol === 'https:' || (protocol === 'http:' && isLocalDevHost(hostname))
   if (!protocolAllowed) return false
+  // 精确比较 origin（协议+主机+端口）而非字符串前缀匹配：防止相似域名 / 子域名伪造绕过跨域隔离。
   return parsed.origin === expectedOrigin
 }
 
@@ -213,6 +221,7 @@ function parseFiniteNumber(value: unknown): number | null {
   return value
 }
 
+// ==================== 3. 单条事件解析（严格白名单） ====================
 /**
  * 解析并校验单条 SSE 事件载荷；未知类型、畸形 JSON、字段类型不符均返回 null（安全丢弃）。
  */
@@ -341,6 +350,7 @@ export function parseReplayEvent(
   }
 }
 
+// ==================== 4. 增量 SSE 帧解析器 ====================
 /**
  * 增量 SSE 帧解析器：支持跨 chunk 截断行、CRLF/LF、多行 data 拼接、注释行与流末尾残留帧。
  */
@@ -354,6 +364,7 @@ export class SSEFrameParser {
     if (typeof chunk !== 'string' || chunk.length === 0) return []
     if (!this.started) {
       this.started = true
+      // 剥掉首个 chunk 的 UTF-8 BOM，否则首行 event 字段名会带上 BOM 导致事件名匹配失败。
       if (chunk.charCodeAt(0) === 0xfeff) {
         chunk = chunk.slice(1)
       }
@@ -451,6 +462,7 @@ export class SSEFrameParser {
   }
 }
 
+// ==================== 5. 中止桥接与 HTTP 错误分类 ====================
 function buildApiUrl(apiBase: string, projectId: string): string {
   const base = (apiBase || '/api').replace(/\/+$/, '')
   return `${base}/v1/projects/${encodeURIComponent(projectId)}/replay/stream`
@@ -473,6 +485,7 @@ function isAbortLike(error: unknown, signal?: AbortSignal): boolean {
   return name === 'AbortError'
 }
 
+// reader.read() 本身不响应 AbortSignal：把 abort 事件与读 Promise 竞速，取消可立即生效而不必等下一帧到达；落定后移除监听防泄漏。
 function readWithAbort(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   signal: AbortSignal
@@ -520,6 +533,8 @@ interface HttpFailureResolution {
   result: ReplayStreamResult | null
 }
 
+// HTTP 状态码与业务错误码双通道判定（Go 统一信封可能携带 40101/40201/42901）：
+// 401→引导重新登录，402→引导充值或改用 BYOK，429→提示并发上限稍后重试；其余归入通用 HTTP 错误。
 function resolveHttpFailure(
   status: number,
   envelope: ErrorEnvelope,
@@ -582,6 +597,7 @@ function resolveHttpFailure(
   }
 }
 
+// ==================== 6. streamReplay 主流程 ====================
 /**
  * 发起一次多模型并发对比 SSE 请求，并把校验后的 7 类事件回调给调用方。
  * 畸形帧会被安全丢弃，不会抛出异常或中断整条流。
@@ -622,6 +638,7 @@ export async function streamReplay(
       case 'run_metrics':
         callbacks.onMetrics?.(event.data)
         break
+      // run_error 只是普通事件：单槽失败仅标记该槽位，流继续消费其他模型的输出（单路失败不传染）。
       case 'run_error':
         callbacks.onSlotError?.(event.data)
         break
@@ -645,6 +662,7 @@ export async function streamReplay(
     aborted: extra.aborted ?? status === 'aborted'
   })
 
+  // 内部 controller 桥接外部 signal：fetch 只认内部 signal，外部取消经监听转发进来；cleanup 统一摘除监听避免泄漏。
   const controller = new AbortController()
   const externalSignal = options.signal
   const onExternalAbort = () => controller.abort()
@@ -675,6 +693,7 @@ export async function streamReplay(
     Accept: 'text/event-stream'
   }
   const byokHeader = typeof options.byokHeader === 'string' ? options.byokHeader.trim() : ''
+  // 头值拒绝 CR/LF 防请求头注入；不携带该头即表示本次走平台积分计费（billing_mode 由请求体声明）。
   if (byokHeader && !/[\r\n]/.test(byokHeader)) {
     headers['X-BYOK-Config'] = byokHeader
   }
@@ -709,6 +728,7 @@ export async function streamReplay(
     }
   }
 
+  // 即使 HTTP 200 也可能返回 JSON 错误信封（如网关拦截）：按 content-type 识别后走错误处理，而不是误入 SSE 解析。
   const contentType = (response.headers.get('content-type') || '').toLowerCase()
   if (contentType.includes('application/json')) {
     const envelope = await readErrorEnvelope(response)
@@ -749,6 +769,8 @@ export async function streamReplay(
     }
   }
 
+  // 读循环生命周期：done → 解码残留字节并 flush 残留帧后正常收尾；异常/中止 → reader.cancel() 释放连接，
+  // Go 侧感知断连后通过 context 取消在 200ms 内中止所有上游请求，避免 Token 空烧。
   try {
     while (true) {
       const { done, value } = await readWithAbort(reader, controller.signal)
@@ -793,6 +815,7 @@ export async function streamReplay(
   )
 }
 
+// ==================== 7. useReplayStream 组合式封装 ====================
 export interface UseReplayStreamOptions {
   apiBase?: string
   sandboxOrigin?: string
@@ -818,6 +841,7 @@ export function useReplayStream(options: UseReplayStreamOptions = {}) {
     byokHeader = '',
     callbacks: ReplayStreamCallbacks = {}
   ): Promise<ReplayStreamResult> {
+    // 单飞保护：同一实例同时只允许一条流，防止重复计费与多流事件交错污染同一组槽位 UI。
     if (isStreaming.value) {
       return {
         status: 'error',
@@ -833,6 +857,7 @@ export function useReplayStream(options: UseReplayStreamOptions = {}) {
     controller = currentController
     isStreaming.value = true
 
+    // 合并实例级与单次调用的错误回调：全局钩子（如弹登录框、提示充值）与页面级钩子都生效，互不覆盖。
     const mergedCallbacks: ReplayStreamCallbacks = {
       ...callbacks,
       onUnauthorized: () => {
@@ -867,6 +892,7 @@ export function useReplayStream(options: UseReplayStreamOptions = {}) {
         signal: currentController.signal
       })
     } finally {
+      // 确认句柄仍属于本次任务才清空，防止极端时序下旧任务的收尾误清后续任务的 controller 引用。
       if (controller === currentController) {
         controller = null
       }

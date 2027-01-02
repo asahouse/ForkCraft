@@ -1,4 +1,12 @@
 <script setup lang="ts">
+// 模块职责：登录用户的作品管理工作台——按可见性筛选管理自己的作品（行内编辑/切换可见性/删除），并管理收藏列表。
+// 渲染模式：SPA（nuxt.config.ts routeRules '/my/**' ssr:false），登录态与列表全部在客户端拉取。
+// 关键数据流 / 状态机：filterVis 五个页签（all/public/unlisted/private/favorites）→ watch 触发 loadProjects；
+//   favorites 页签走 /v1/favorites，其余走 /v1/projects?visibility=…（all 不带参数）；无分页，服务端一次返回全量。
+//   破坏性操作均有确认门槛：删除需二次点击“确认删除”（confirmDeleteId）；公开被 40002 拦截时提供
+//   “一键脱敏并重试公开”（redactAndRepublish：先 POST /redact 再重放 changeVisibility('public')）。
+// 安全边界：所有请求 credentials:'include' 携带会话 Cookie；401/40101 统一弹登录框；
+//   可见性切换失败时回滚下拉框显示值；公开必须经服务端密钥扫描与内容审核，前端不做放行。
 import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthModal } from '~/composables/useAuth'
 import { getImportPlatformMeta } from '~/utils/platforms'
@@ -6,6 +14,7 @@ import { formatModelDisplayName } from '~/utils/models'
 
 useHead({ title: '我的作品 — ForkCraft 复刻工坊' })
 
+// ==================== 1. 类型与展示字典 ====================
 interface MyProject {
   id: string
   slug: string
@@ -37,6 +46,7 @@ interface FavoriteProject {
   created_at?: string
 }
 
+// ==================== 2. 状态与列表加载 ====================
 const config = useRuntimeConfig()
 const { authUser, authLoaded, openAuthModal, fetchMe } = useAuthModal()
 const apiBase = computed(() => String(config.public.apiBase || '/api'))
@@ -57,7 +67,12 @@ const favorites = ref<FavoriteProject[]>([])
 const stats = ref({ public_count: 0, total_views: 0, total_forks: 0 })
 const loading = ref(false)
 const feedback = ref<{ type: 'ok' | 'error'; text: string } | null>(null)
+// 列表加载失败与操作反馈分离：loadError 驱动专属错误横幅（含重新加载），并抑制空态误导。
+const loadError = ref<string | null>(null)
 
+// 行内编辑同一时刻只开一行（editingId）；busyId 标记在途写操作以禁用该行按钮；
+// confirmDeleteId 实现“点删除→再点确认”两段式确认，防止误删；
+// redactionRetryProjectId 记录被 40002 拦截的作品，驱动“一键脱敏并重试公开”按钮。
 const editingId = ref<string | null>(null)
 const editingTitle = ref('')
 const editingSummary = ref('')
@@ -86,13 +101,14 @@ const visClass: Record<string, string> = {
   private: 'bg-[#F4F4F4] text-[#606060]'
 }
 
+// 未登录直接清空返回，避免发必 401 的请求；三层 Array.isArray 回退兼容后端 数组 / items / favorites 三种返回形状。
 async function loadFavorites() {
   if (!authUser.value) {
     favorites.value = []
     return
   }
   loading.value = true
-  feedback.value = null
+  loadError.value = null
   try {
     const res = await fetch(`${apiBase.value}/v1/favorites`, { credentials: 'include' })
     const payload = await res.json().catch(() => null)
@@ -101,7 +117,7 @@ async function loadFavorites() {
       return
     }
     if (!res.ok || payload?.code !== 0) {
-      feedback.value = { type: 'error', text: payload?.message || '读取收藏列表失败，请稍后重试。' }
+      loadError.value = payload?.message || '读取收藏列表失败，请稍后重试。'
       return
     }
     const data = payload?.data
@@ -114,12 +130,13 @@ async function loadFavorites() {
           : []
     favorites.value = list
   } catch {
-    feedback.value = { type: 'error', text: '网络异常，暂无法读取收藏列表。' }
+    loadError.value = '网络异常，暂无法读取收藏列表。'
   } finally {
     loading.value = false
   }
 }
 
+// POST /favorite 为切换语义（收藏↔取消）；成功后才从本地列表移除——先服务端确认再更新视图，失败无需回滚。
 async function removeFavorite(proj: FavoriteProject) {
   if (busyId.value === proj.id) return
   busyId.value = proj.id
@@ -148,6 +165,7 @@ async function removeFavorite(proj: FavoriteProject) {
   }
 }
 
+// 进入即清除脱敏重试标记，防止切页签后“一键脱敏”按钮指向已不在列表中的作品；favorites 页签委托 loadFavorites。
 async function loadProjects() {
   redactionRetryProjectId.value = null
   if (filterVis.value === 'favorites') {
@@ -160,7 +178,7 @@ async function loadProjects() {
     return
   }
   loading.value = true
-  feedback.value = null
+  loadError.value = null
   try {
     const query = filterVis.value === 'all' ? '' : `?visibility=${filterVis.value}`
     const res = await fetch(`${apiBase.value}/v1/projects${query}`, { credentials: 'include' })
@@ -170,7 +188,7 @@ async function loadProjects() {
       return
     }
     if (!res.ok || payload?.code !== 0) {
-      feedback.value = { type: 'error', text: payload?.message || '读取作品列表失败，请稍后重试。' }
+      loadError.value = payload?.message || '读取作品列表失败，请稍后重试。'
       return
     }
     items.value = Array.isArray(payload?.data?.items) ? payload.data.items : []
@@ -181,12 +199,13 @@ async function loadProjects() {
       total_forks: Number(nextStats?.total_forks) || 0
     }
   } catch {
-    feedback.value = { type: 'error', text: '网络异常，暂无法读取作品列表。' }
+    loadError.value = '网络异常，暂无法读取作品列表。'
   } finally {
     loading.value = false
   }
 }
 
+// 中英文逗号/空白均可分隔，去 # 前缀、按小写去重、最多 5 个，与服务端标签约束对齐。
 function parseTags(raw: string): string[] {
   const result: string[] = []
   const seen = new Set<string>()
@@ -202,6 +221,7 @@ function parseTags(raw: string): string[] {
   return result
 }
 
+// ==================== 3. 行内编辑、可见性与删除 ====================
 function startRename(proj: MyProject) {
   editingId.value = proj.id
   editingTitle.value = proj.title
@@ -219,6 +239,8 @@ function cancelRename() {
   editingTags.value = ''
 }
 
+// trim+slice 与输入框 maxlength 双保险；成功后优先用服务端回写值（可能被规范化），
+// 直接原地修改响应式的 proj 实现行内更新，无需重拉整表。
 async function saveRename(proj: MyProject) {
   const nextTitle = editingTitle.value.trim().slice(0, 200)
   if (!nextTitle) {
@@ -260,6 +282,8 @@ async function saveRename(proj: MyProject) {
   }
 }
 
+// select 的 DOM 显示值已被用户手动改动：失败/未登录时必须 revertSelect 拨回 proj.visibility，
+// 否则界面与数据脱节。40002（未脱敏密钥）时记下 redactionRetryProjectId，暴露“一键脱敏并重试公开”入口。
 async function changeVisibility(proj: MyProject, nextVis: string, selectEl?: HTMLSelectElement | null) {
   if (nextVis === proj.visibility) return
   busyId.value = proj.id
@@ -294,6 +318,7 @@ async function changeVisibility(proj: MyProject, nextVis: string, selectEl?: HTM
       }
       return
     }
+    // 成功后若当前筛选页签与新可见性不符，把该行移出列表，保持“所见即所筛”。
     proj.visibility = nextVis as MyProject['visibility']
     feedback.value = { type: 'ok', text: `「${proj.title}」已切换为${visLabel[nextVis] || nextVis}。` }
     if (filterVis.value !== 'all' && filterVis.value !== nextVis) {
@@ -312,6 +337,8 @@ function onVisibilitySelect(proj: MyProject, event: Event) {
   void changeVisibility(proj, selectEl.value, selectEl)
 }
 
+// 40002 的补救链路：先 POST /redact 由服务端重脱敏，成功后自动重放 changeVisibility('public')；
+// 仅当公开也成功（feedback 为 ok）才把脱敏处数拼进提示，避免“脱敏成功但公开失败”被误读为整体成功。
 async function redactAndRepublish() {
   const proj = items.value.find((item) => item.id === redactionRetryProjectId.value)
   if (!proj || redactingId.value) return
@@ -345,6 +372,7 @@ async function redactAndRepublish() {
   }
 }
 
+// 只有模板中二次确认（confirmDeleteId）后才会调用；服务端确认删除成功才移除本地行并复位确认态。
 async function deleteProject(proj: MyProject) {
   busyId.value = proj.id
   feedback.value = null
@@ -373,6 +401,7 @@ async function deleteProject(proj: MyProject) {
   }
 }
 
+// ==================== 4. 展示辅助与生命周期 ====================
 function sourcePlatformLabel(raw?: string): string {
   const value = (raw || '').trim()
   if (!value) return '未知来源'
@@ -388,19 +417,23 @@ function formatDate(raw: string): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+// 页签切换即重拉列表（筛选是内存态，不同步 URL query）。
 watch(filterVis, () => {
   void loadProjects()
 })
 
+// 覆盖弹窗内登录成功的场景：登录自动拉取；登出立即清空列表/收藏/统计，防止上一账号数据残留。
 watch(authUser, (val) => {
   if (val) void loadProjects()
   else {
     items.value = []
     favorites.value = []
     stats.value = { public_count: 0, total_views: 0, total_forks: 0 }
+    loadError.value = null
   }
 })
 
+// authLoaded 守卫：全局登录态未初始化才主动 fetchMe，避免与其他页面重复请求会话接口。
 onMounted(async () => {
   if (!authLoaded.value) {
     await fetchMe(apiBase.value)
@@ -472,6 +505,7 @@ onMounted(async () => {
           type="button"
           class="fc-btn fc-btn-sm min-w-0"
           :class="filterVis === tab.id ? '!border-[#222222] !bg-[#222222] !text-white' : ''"
+          :aria-pressed="filterVis === tab.id"
           @click="filterVis = tab.id"
         >
           {{ tab.label }}
@@ -499,8 +533,28 @@ onMounted(async () => {
         </div>
       </div>
 
+      <div
+        v-if="loadError"
+        class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#991B1B]"
+        role="alert"
+      >
+        <span class="leading-relaxed">{{ loadError }}</span>
+        <button
+          type="button"
+          class="fc-btn fc-btn-sm shrink-0"
+          :disabled="loading"
+          @click="loadProjects"
+        >
+          {{ loading ? '加载中…' : '重新加载' }}
+        </button>
+      </div>
+
       <div v-if="loading" class="fc-card p-8 text-center text-xs text-[#858585]">
         正在加载作品列表…
+      </div>
+
+      <div v-else-if="loadError" class="fc-card p-8 text-center text-xs text-[#8A8A93]">
+        列表加载失败，请点击上方「重新加载」重试。
       </div>
 
       <div v-else-if="filterVis === 'favorites'" class="space-y-2.5">

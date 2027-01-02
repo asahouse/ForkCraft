@@ -1,3 +1,7 @@
+// 模块职责：前端预览级脱敏引擎 —— 扫描文本中的密钥与个人敏感信息（PII）并替换为占位符，规则表与后端 Go 脱敏器逐条镜像；服务端仍是最终权威。
+// 渲染模式：通用纯函数，无 DOM / 响应式状态依赖，导入向导（SPA）与 SSR 环境均可执行。
+// 关键数据流：scanText 产出不重叠命中区间 → maskText 按区间替换占位符并分类计数 → maskUCAS 遍历节点与产物逐字段脱敏，把统计累加进 redaction_stats。
+// 安全边界：前端脱敏只用于导入预览与降低误报；发布公开前 Go 必须二次扫描，绝不能把前端结果当作唯一防线。
 import type { UCASDocument, UCASNode } from '../utils/ucas'
 
 // Mirrors backend/internal/redactor/patterns.go 1:1 (categories, severities, placeholders).
@@ -46,6 +50,7 @@ export interface MaskUCASResult {
   stats: RedactionStats
 }
 
+// ==================== 1. 检测类别、占位符与规则表 ====================
 export const REDACTION_PLACEHOLDERS = {
   api_key: '[已脱敏_API_KEY]',
   bearer_token: 'Bearer [已脱敏_TOKEN]',
@@ -56,6 +61,8 @@ export const REDACTION_PLACEHOLDERS = {
   private_ip: '[已脱敏_内网IP]'
 } as const
 
+// 检测分两类：secret（api_key/bearer_token/cloud_key，high）与 PII（身份证/手机号/邮箱/内网IP）。
+// digitBoundary=true 表示命中两侧不得紧邻数字：手机号/身份证的正则是宽松数字串，需要排除更长数字串（如订单号）中的子串误报。
 export const redactorRules: readonly RedactorRule[] = [
   {
     category: 'api_key',
@@ -123,11 +130,13 @@ function isSecretCategory(category: RedactionCategory): boolean {
   return category === 'api_key' || category === 'bearer_token' || category === 'cloud_key'
 }
 
+// ==================== 2. 扫描与命中区间选取 ====================
 export function scanText(text: string): RedactionHit[] {
   if (!text) return []
 
   const candidates: RedactionHit[] = []
   for (const rule of redactorRules) {
+    // 每次重建 RegExp 以重置 lastIndex：规则表是共享常量，直接复用会让 exec 的起始位置在多次调用间互相污染。
     const re = new RegExp(rule.pattern.source, 'g')
     let match: RegExpExecArray | null
     while ((match = re.exec(text)) !== null) {
@@ -149,6 +158,7 @@ export function scanText(text: string): RedactionHit[] {
   }
   if (candidates.length === 0) return []
 
+  // 贪心区间调度：起点升序、同起点取更长跨度且 high 优先，随后线性跳过重叠命中，保证替换互不嵌套、不产生破碎占位符。
   candidates.sort((a, b) => {
     if (a.start !== b.start) return a.start - b.start
     if (a.end !== b.end) return b.end - a.end
@@ -173,6 +183,7 @@ export function hasHighRisk(text: string): boolean {
   return scanText(text).some((hit) => hit.severity === 'high')
 }
 
+// ==================== 3. 文本替换与统计 ====================
 export function maskText(text: string): MaskResult {
   const stats: RedactionStats = { secrets_masked: 0, pii_masked: 0 }
   if (!text) return { text, stats, hits: [] }
@@ -196,6 +207,8 @@ export function maskText(text: string): MaskResult {
   return { text: masked, stats, hits }
 }
 
+// ==================== 4. UCAS 文档级脱敏 ====================
+// meta 整体深拷贝而不脱敏（结构化元数据，非展示文本）；深拷贝避免输出与原文档共享引用，后续编辑不会意外改动输入。
 function cloneMeta(meta: unknown): unknown {
   if (meta === undefined) return undefined
   if (typeof structuredClone === 'function') {
@@ -214,6 +227,8 @@ export function maskUCAS(doc: UCASDocument): MaskUCASResult {
     return result.text
   }
 
+  // 白名单式逐字段重建节点（而非展开原对象）：只有显式列出的字段进入输出；脱敏覆盖 content/reasoning/产物标题与源码。
+  // redaction_stats 在既有值上累加而非覆盖：文档可能经历多轮脱敏（如草稿重脱敏），统计需单调递增。
   const nodes: UCASNode[] = doc.nodes.map((node) => ({
     client_id: node.client_id,
     parent_client_id: node.parent_client_id ?? null,

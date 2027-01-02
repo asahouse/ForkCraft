@@ -1,3 +1,12 @@
+// 模块职责：go-api 主服务入口。装配依赖（PG 连接池、各业务 handler）、按访问级别注册路由、
+// 组装全局中间件链，并负责优雅启停与健康检查（/api/v1/health 探测 DB/Redis）。
+// 调用链路：Nginx 将 /api/* 直接反向代理到本进程（SSE 流不经过 Nuxt/Nitro）→
+// recover → requestID → accessLog → ServeMux → internal/handler/* 与 internal/auth；
+// 下游为 PostgreSQL（pgx 池）、Redis（健康探测）以及回放 handler 直连的上游 LLM。
+// 关键不变量 / 安全边界：BYOK 密钥头（X-BYOK-Api-Key / X-BYOK-Config）仅瞬态转发，
+// 任何日志/panic 恢复路径都不得输出其值；WriteTimeout=0 保障 SSE 长连接；
+// 积分变动一律在下游 handler 的 PG 事务内 FOR UPDATE 完成，本入口不做内存读写。
+
 package main
 
 import (
@@ -13,7 +22,6 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -48,6 +56,7 @@ func main() {
 	}))
 	slog.SetDefault(logger)
 
+	// 步骤 1：加载配置。config.Load 的报错信息不含密钥原文，可安全落日志。
 	cfg, err := config.Load()
 	if err != nil {
 		// Config errors are safe: config.Load never echoes secret values.
@@ -55,6 +64,7 @@ func main() {
 		os.Exit(1)
 	}
 
+	// 步骤 2：建立 PG 连接池（未配置 DATABASE_URL 时 pool 可为 nil，服务降级运行）。
 	pool, err := db.New(context.Background(), cfg.DatabaseURL)
 	if err != nil {
 		logger.Error("go-api database setup failed", "error", err.Error())
@@ -64,6 +74,8 @@ func main() {
 		defer pool.Close()
 	}
 
+	// 步骤 3：装配业务 handler。所有依赖（池、配置、JWT 密钥）在此显式注入，
+	// requireAuth 是登录态守卫，按路由粒度包裹（见下方三级路由分层）。
 	authHandler := auth.NewHandler(pool, cfg)
 	importHandler := handler.NewImportHandler(pool)
 	importLinkHandler := handler.NewImportLinkHandler(strings.TrimSpace(os.Getenv("LINK_RENDERER_URL")))
@@ -78,8 +90,14 @@ func main() {
 	favoritesHandler := handler.NewFavoritesHandler(pool, []byte(cfg.JWTSecret))
 	requireAuth := auth.RequireAuth([]byte(cfg.JWTSecret))
 
+	// 步骤 4：注册路由。按访问级别分三层：
+	//   Public（无鉴权）：health、public/*、register/login/logout、fetch-link；
+	//   Optional-Auth（可选鉴权，handler 内部自行解析 cookie，游客也返回 200）：
+	//     auth/session、GET projects/{id}/favorite；
+	//   RequireAuth（requireAuth 包裹，未登录统一 401）：其余全部写操作与个人数据接口。
 	mux := http.NewServeMux()
 
+	// Public：健康检查，2s 超时探测 DB 与 Redis，任一断连即整体 degraded。
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
@@ -106,11 +124,16 @@ func main() {
 		})
 	})
 
+	// 认证路由：me 是唯一走 requireAuth 的（严格 401 语义）；session 为可选鉴权探测，
+	// 游客返回 200 + authenticated:false，避免公开页每次探测都产生 401 噪音（详见 auth/handler.go）。
 	mux.HandleFunc("POST /api/v1/auth/register", authHandler.Register)
 	mux.HandleFunc("POST /api/v1/auth/login", authHandler.Login)
 	mux.Handle("GET /api/v1/auth/me", requireAuth(http.HandlerFunc(authHandler.Me)))
+	mux.HandleFunc("GET /api/v1/auth/session", authHandler.Session)
 	mux.HandleFunc("POST /api/v1/auth/logout", authHandler.Logout)
 
+	// 项目路由：写操作与个人列表必须登录；GET favorite 状态为可选鉴权
+	// （FavoritesHandler.Status 自行验签 cookie，游客得到 favorited:false + 公共计数）。
 	mux.Handle("GET /api/v1/projects", requireAuth(http.HandlerFunc(projectsHandler.List)))
 	mux.Handle("PATCH /api/v1/projects/{id}", requireAuth(http.HandlerFunc(projectsHandler.Update)))
 	mux.Handle("DELETE /api/v1/projects/{id}", requireAuth(http.HandlerFunc(projectsHandler.Delete)))
@@ -120,6 +143,8 @@ func main() {
 	mux.HandleFunc("GET /api/v1/projects/{id}/favorite", favoritesHandler.Status)
 	mux.Handle("GET /api/v1/favorites", requireAuth(http.HandlerFunc(favoritesHandler.List)))
 
+	// 导入 / 回放 / 优化 / 计费：均为登录态接口。replay/stream 是 SSE 长连接，
+	// 依赖下方 WriteTimeout=0 与 statusRecorder.Flush 透传。fetch-link 为公开抓取入口。
 	mux.Handle("POST /api/v1/import/ucas", requireAuth(http.HandlerFunc(importHandler.Import)))
 	mux.HandleFunc("POST /api/v1/import/fetch-link", importLinkHandler.FetchLink)
 	mux.Handle("PATCH /api/v1/projects/{id}/visibility", requireAuth(http.HandlerFunc(visibilityHandler.Update)))
@@ -129,11 +154,15 @@ func main() {
 	mux.Handle("POST /api/v1/billing/redeem", requireAuth(http.HandlerFunc(billingHandler.Redeem)))
 	mux.Handle("GET /api/v1/billing/ledger", requireAuth(http.HandlerFunc(billingHandler.Ledger)))
 
+	// Public：公开流量页（explore / 项目详情 / 创作者主页 / 插件适配器清单）所需的只读接口。
 	mux.HandleFunc("GET /api/v1/public/explore", publicHandler.Explore)
 	mux.HandleFunc("GET /api/v1/public/projects/{slug}", publicHandler.ProjectDetail)
 	mux.HandleFunc("GET /api/v1/public/creators/{id}", publicHandler.Creator)
 	mux.HandleFunc("GET /api/v1/public/extension/adapters", extensionHandler.Adapters)
 
+	// 步骤 5：组装中间件链。包裹顺序即执行顺序（外→内）：recover → requestID → accessLog → mux。
+	// recover 在最外层兜住内层所有 panic；requestID 先注入 context，
+	// 使 accessLog 与业务 handler / 错误信封共享同一个 request_id；accessLog 在响应结束后记录耗时与状态码。
 	handler := recoverMiddleware(logger)(requestIDMiddleware(accessLogMiddleware(logger)(mux)))
 
 	srv := &http.Server{
@@ -141,10 +170,14 @@ func main() {
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
+		// WriteTimeout 必须为 0：任何写超时会强杀 SPEC-04 的 SSE 长连接（多模型回放可持续数分钟），
+		// 单请求的生命周期改由 handler 内部 context 超时/取消控制。
 		// WriteTimeout is intentionally 0 to allow long-lived SSE streams in SPEC-04.
 		WriteTimeout: 0,
 	}
 
+	// 步骤 6：后台启动监听，主 goroutine 等待 SIGINT/SIGTERM 或启动失败，
+	// 收到信号后给 10s 宽限期优雅排空在途请求（含 SSE）。
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("go-api starting", "addr", srv.Addr, "env", cfg.AppEnv)
@@ -172,6 +205,8 @@ func main() {
 	}
 }
 
+// requestIDMiddleware 复用上游（Nginx/前端）传入的 X-Request-ID，非法则重新生成，
+// 并写回响应头 + 注入 context，贯穿日志与统一响应信封，便于端到端追踪一次请求。
 func requestIDMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reqID := strings.TrimSpace(r.Header.Get("X-Request-ID"))
@@ -183,6 +218,8 @@ func requestIDMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// statusRecorder 包装 ResponseWriter 以捕获状态码供访问日志使用；
+// 必须透传 Flush，否则 SSE handler 拿不到 http.Flusher，流式帧会被缓冲而无法实时下发。
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
@@ -202,6 +239,8 @@ func (sr *statusRecorder) Flush() {
 
 // accessLogMiddleware logs basic request metadata without ever logging sensitive headers
 // (strictly excluding X-BYOK-Api-Key, X-BYOK-Config, Authorization, Cookie).
+// 为什么只记 has_byok_header 布尔值：BYOK 零存储零日志红线要求密钥值不落任何日志，
+// 但排障时又需要知道"该请求是否走了 BYOK 通道"，故仅记录存在性，绝不记录 header 内容。
 func accessLogMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -222,6 +261,8 @@ func accessLogMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
+// recoverMiddleware 是最外层兜底：把 panic 转为统一 500 信封而非断连。
+// 刻意不打印 panic 对象与请求头——它们可能携带 BYOK 密钥或堆栈中的敏感值。
 func recoverMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -241,13 +282,14 @@ func recoverMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
+// hasSensitiveHeader 只回答"该头是否存在"，任何调用方都拿不到头的值，从 API 形状上杜绝密钥泄漏。
+// sensitiveHeaderNames 枚举了全部禁入日志的头，供审计对照；本函数对任意头都只探测存在性。
 func hasSensitiveHeader(h http.Header, name string) bool {
-	if _, forbidden := sensitiveHeaderNames[strings.ToLower(name)]; forbidden {
-		return h.Get(name) != ""
-	}
 	return h.Get(name) != ""
 }
 
+// isSafeRequestID 白名单校验外部传入的 request_id（仅字母数字_-，≤64 字符）：
+// 该值会回写响应头并进入日志，必须防 header 注入与日志伪造（换行/控制字符一律拒绝）。
 func isSafeRequestID(id string) bool {
 	if len(id) == 0 || len(id) > 64 {
 		return false
@@ -268,17 +310,8 @@ func generateRequestID() string {
 	return "req_" + hex.EncodeToString(b)
 }
 
-func parsePositiveInt(raw string, fallback int) int {
-	if raw == "" {
-		return fallback
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n < 1 {
-		return fallback
-	}
-	return n
-}
-
+// clientIP 优先取 X-Forwarded-For 首段 / X-Real-IP（部署形态下由可信 Nginx 覆写），
+// 仅用于访问日志展示，不参与任何鉴权或风控决策，因此可接受客户端伪造的可能。
 func clientIP(r *http.Request) string {
 	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
 		parts := strings.Split(xff, ",")
@@ -295,7 +328,8 @@ func clientIP(r *http.Request) string {
 }
 
 // checkRedis performs a minimal RESP PING probe against REDIS_ADDR (host:port or redis:// URL).
-// SPEC-07 replaces/augments this with go-redis/v9.
+// 为什么手写 RESP 而不引客户端库：健康检查只需 AUTH+PING 两条命令，
+// 裸 TCP 往返即可判活，避免为探活引入完整连接池依赖。
 func checkRedis(ctx context.Context, rawAddr string) string {
 	rawAddr = strings.TrimSpace(rawAddr)
 	if rawAddr == "" {

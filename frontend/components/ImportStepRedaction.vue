@@ -1,8 +1,18 @@
 <script setup lang="ts">
+// 模块职责：导入向导第 3 步——本地隐私扫描结果展示（统计/命中清单/高亮预览）+ 一键脱敏入口 +
+//   脱敏确认勾选与「创建私有作品」提交。
+// 渲染模式：仅用于 /import/** 工作台（SPA）；扫描全部在本地内存中用正则完成，原文不因扫描而上传。
+// 关键数据流：props doc（UCAS v1.0）/workTitle/redactionConfirmed/submitting/错误信息输入；
+//   emits mask-all、update:redactionConfirmed、back、submit 输出。
+//   本组件是纯展示 + 事件的「哑组件」：真正的占位符替换与提交请求都由父页面执行。
+// 安全边界：命中原文只经 {{ }} 插值渲染（Vue 自动转义），绝不拼接/注入 HTML；
+//   作品创建后默认私密，转公开前 Go 服务端还会做二次 PII 扫描与内容机审。
 import { scanText } from '~/composables/useRedactor'
 import type { RedactionCategory, RedactionHit } from '~/composables/useRedactor'
 import type { UCASDocument, UCASRole } from '~/utils/ucas'
 
+// ==================== 1. 类型与文案映射 ====================
+// 后端 422 校验返回的字段级错误，逐条展示在提交区。
 interface FieldErrorItem {
   field: string
   message: string
@@ -35,6 +45,7 @@ const emit = defineEmits<{
   (e: 'submit'): void
 }>()
 
+// 七类敏感信息与 useRedactor 的规则一一对应：密钥类为高危，身份证/手机号/邮箱/内网 IP 等隐私类为中危。
 const categoryLabels: Record<RedactionCategory, string> = {
   api_key: '通用 API Key',
   bearer_token: 'Bearer 令牌',
@@ -51,8 +62,11 @@ const roleLabels: Record<UCASRole, string> = {
   system: '系统'
 }
 
+// 密钥类子集：用于把命中拆成「密钥类 / 隐私类」两组统计（与按 high/medium 分级是两个交叉维度）。
 const secretCategories: RedactionCategory[] = ['api_key', 'bearer_token', 'cloud_key']
 
+// ==================== 2. 扫描管线 ====================
+// 扫描目标覆盖所有可能藏敏感信息的字段：作品标题 + 每轮正文 + 思考过程 + 各产物源码，一处不漏。
 interface ScanTarget {
   location: string
   role: string
@@ -82,8 +96,11 @@ interface PreviewCard {
   hasHits: boolean
 }
 
+// 「仅看含敏感项」是纯展示开关：只过滤预览卡片列表，不影响扫描结果与命中统计。
 const showHitsOnly = ref(false)
 
+// 单次遍历同时产出三份数据（全量命中 / 清单条目 / 高亮分段卡片），避免同一文本重复跑正则；
+// doc 或标题变化时 computed 整体重算——父页面执行一键脱敏写回 doc 后，命中数自动归零形成闭环。
 const scanResult = computed<{
   allHits: RedactionHit[]
   hitItems: HitItem[]
@@ -141,6 +158,9 @@ const scanResult = computed<{
       })
     }
 
+    // 高亮分段：scanText 返回的命中已按位置排序且互不重叠，用 cursor 把原文切成
+    // 「普通片段 / 命中片段」交替序列，模板对命中片段套 <mark> 高亮——
+    // 用结构化分段而非字符串替换成 HTML，从根上消除注入面。
     const segments: PreviewSegment[] = []
     let cursor = 0
     for (const hit of hits) {
@@ -171,6 +191,7 @@ const scanResult = computed<{
   return { allHits, hitItems, previewCards }
 })
 
+// ==================== 3. 统计与展示过滤 ====================
 const allHits = computed(() => scanResult.value.allHits)
 const hitItems = computed(() => scanResult.value.hitItems)
 const highHits = computed(() => allHits.value.filter((hit) => hit.severity === 'high'))
@@ -180,6 +201,8 @@ const secretHitCount = computed(
 )
 const piiHitCount = computed(() => allHits.value.length - secretHitCount.value)
 
+// 预览卡片过滤：标题卡只在命中时展示（无命中的标题没有查看价值）；
+// 「仅看含敏感项」开启且确有命中时才过滤，零命中时保持全量展示以便用户确认扫描覆盖了内容。
 const previewCards = computed<PreviewCard[]>(() => {
   const cards = scanResult.value.previewCards.filter(
     (card) => card.location !== '作品标题' || card.hasHits
@@ -188,6 +211,10 @@ const previewCards = computed<PreviewCard[]>(() => {
   return cards.filter((card) => card.hasHits)
 })
 
+// ==================== 4. 动作出口 ====================
+// 一键脱敏只发 mask-all 事件：父页面统一把所有命中替换为占位符并写回 doc/标题，
+// 本组件不直接改 props。提交按钮在模板中受 redactionConfirmed 勾选门禁（未确认不可创建），
+// submitting 期间同时禁用，防止重复创建。
 function handleMaskAll() {
   if (allHits.value.length === 0) return
   emit('mask-all')

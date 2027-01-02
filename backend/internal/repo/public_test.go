@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -147,5 +148,32 @@ func TestNormalizeTags(t *testing.T) {
 	capped := NormalizeTags(many)
 	if len(capped) != 8 {
 		t.Errorf("len(NormalizeTags(many)) = %d, want 8", len(capped))
+	}
+}
+
+func TestExploreItemSQLSelectsAuthorIDWithoutPrivateFields(t *testing.T) {
+	if !strings.Contains(exploreItemSQL, "COALESCE(p.owner_id::text, '')") {
+		t.Errorf("exploreItemSQL missing author_id projection (p.owner_id::text)")
+	}
+	if strings.Contains(exploreItemSQL, "email") || strings.Contains(exploreItemSQL, "password_hash") {
+		t.Errorf("exploreItemSQL must never select email or password_hash")
+	}
+}
+
+func TestExploreItemAuthorIDJSONContract(t *testing.T) {
+	withAuthor, err := json.Marshal(ExploreItem{ID: "p1", AuthorID: "u1", AuthorName: "创作者"})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(withAuthor), `"author_id":"u1"`) {
+		t.Errorf("author_id missing from JSON: %s", withAuthor)
+	}
+
+	anonymous, err := json.Marshal(ExploreItem{ID: "p2"})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(anonymous), "author_id") {
+		t.Errorf("empty author_id must be omitted: %s", anonymous)
 	}
 }

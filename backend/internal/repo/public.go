@@ -1,3 +1,17 @@
+// 模块职责：公开侧只读查询（探索列表 / 创作者主页 / 项目详情）与浏览量原子自增。
+// 调用链路：handler/public.go（GET /api/v1/public/*）→ 本文件 → PostgreSQL
+//
+//	projects / conversation_nodes / artifacts / users（仅 SELECT + view_count UPDATE）。
+//
+// 关键不变量 / 安全边界：
+//   - 公开列表恒定过滤 visibility='public' AND audit_status='approved'（机审通过
+//     才可见）；GetProjectBySlug 本身不判可见性，由 handler 把关（私有仅 owner）。
+//   - 用户表只取 nickname 等公开字段，绝不 SELECT email / password_hash。
+//   - artifacts.safety_checked 翻 TRUE 只发生在发布事务内（projects.go）：内容
+//     定稿与其审计标记必须同事务提交，杜绝"已公开但产物未过审"的中间态。
+//   - 浏览去重在 handler.shouldCountView（进程内 map：同项目同 IP 5 分钟窗口，
+//     IP 截断 64 字节、容量软清 + 硬上限防伪造 IP 洪泛撑爆内存）；本文件只负责
+//     原子 +1，且 WHERE 限定 public，私有项目不计数。
 package repo
 
 import (
@@ -8,7 +22,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"forkcraft/backend/internal/db"
 )
@@ -50,6 +63,7 @@ type ExploreItem struct {
 	Excerpt        string   `json:"excerpt"`
 	Models         []string `json:"models,omitempty"`
 	AuthorName     string   `json:"author_name,omitempty"`
+	AuthorID       string   `json:"author_id,omitempty"`
 }
 
 // ExploreResult is the paginated explore payload.
@@ -157,6 +171,8 @@ func normalizeExplorePagination(page, pageSize int) (int, int) {
 
 // buildExploreWhere is shared by the COUNT(*) query and the paginated data query
 // so the total and page items always match the same visibility, audit and filter conditions.
+// 两条基础过滤（public + approved）硬编码在切片首位，用户过滤只能追加收紧，
+// 不存在绕过审核状态列出私有/待审项目的参数组合；全部走 $n 占位符，无 SQL 拼接注入面。
 func buildExploreWhere(filter ExploreFilter) (string, []any) {
 	where := []string{"p.visibility = 'public'", "p.audit_status = 'approved'"}
 	args := make([]any, 0, 4)
@@ -192,6 +208,7 @@ func normalizeTagFilter(raw string) string {
 
 // exploreOrderSQL always ends with p.id DESC so pagination is deterministic when
 // sort keys (view_count, fork_count, created_at) tie across rows.
+// 尾键唯一（id DESC）保证并列行的全序稳定，否则 LIMIT/OFFSET 翻页会重复或丢行。
 func exploreOrderSQL(sortKey string) string {
 	switch strings.ToLower(strings.TrimSpace(sortKey)) {
 	case "hot":
@@ -207,6 +224,9 @@ func exploreOrderSQL(sortKey string) string {
 
 // exploreItemSQL selects the ExploreItem columns plus joins shared by the explore
 // listing and the public creator profile; callers append WHERE / ORDER BY clauses.
+// 卡片投影一次取齐：两个 LATERAL 子查询分别取"首个带模型的 assistant 节点"
+// （主模型 + 估算成本）与"首条 user 消息"（摘要兜底）；EXISTS / COUNT DISTINCT
+// 派生 has_html / has_doc / has_compare 徽标，避免 N+1 往返。
 const exploreItemSQL = `SELECT p.id::text, p.slug, p.title, COALESCE(p.summary, ''), p.category,
 	       COALESCE(p.tags, '{}'),
 	       COALESCE(p.cover_image_url, ''), p.is_verified, p.view_count, p.fork_count,
@@ -229,7 +249,8 @@ const exploreItemSQL = `SELECT p.id::text, p.slug, p.title, COALESCE(p.summary, 
 	              AND n4.model_name IS NOT NULL
 	              AND n4.model_name <> ''
 	       ), '{}'::text[]),
-	       COALESCE(u.nickname, '')
+	       COALESCE(u.nickname, ''),
+	       COALESCE(p.owner_id::text, '')
 	FROM projects p
 	LEFT JOIN users u ON u.id = p.owner_id
 	LEFT JOIN LATERAL (
@@ -252,6 +273,8 @@ const exploreItemSQL = `SELECT p.id::text, p.slug, p.title, COALESCE(p.summary, 
 	) un ON TRUE`
 
 // ListExplore returns only approved public projects, ordered by the requested sort.
+// 只读流程：COUNT 与分页数据复用同一 WHERE（总数与页内容口径一致），
+// 无需事务；类别计数同样限定 public+approved，与列表口径对齐。
 func ListExplore(ctx context.Context, pool *db.Pool, filter ExploreFilter) (*ExploreResult, error) {
 	raw := pool.Raw()
 	if raw == nil {
@@ -295,7 +318,7 @@ func ListExplore(ctx context.Context, pool *db.Pool, filter ExploreFilter) (*Exp
 			&item.CoverImageURL, &item.IsVerified, &item.ViewCount, &item.ForkCount,
 			&item.PrimaryModel, &item.PrimaryCostCNY,
 			&item.HasHTML, &item.HasDoc, &item.HasCompare,
-			&excerptRaw, &item.Models, &item.AuthorName,
+			&excerptRaw, &item.Models, &item.AuthorName, &item.AuthorID,
 		); err != nil {
 			return nil, err
 		}
@@ -340,7 +363,7 @@ func GetPublicCreator(ctx context.Context, pool *db.Pool, creatorID string) (*Cr
 		creatorID,
 	).Scan(&profile.ID, &profile.Nickname, &profile.CreatedAt)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) || isInvalidUUIDError(err) {
+		if errors.Is(err, pgx.ErrNoRows) || isInvalidTextRepresentation(err) {
 			return nil, ErrNotFound
 		}
 		return nil, err
@@ -355,7 +378,7 @@ func GetPublicCreator(ctx context.Context, pool *db.Pool, creatorID string) (*Cr
 		creatorID,
 	)
 	if err != nil {
-		if isInvalidUUIDError(err) {
+		if isInvalidTextRepresentation(err) {
 			return nil, ErrNotFound
 		}
 		return nil, err
@@ -373,7 +396,7 @@ func GetPublicCreator(ctx context.Context, pool *db.Pool, creatorID string) (*Cr
 			&item.CoverImageURL, &item.IsVerified, &item.ViewCount, &item.ForkCount,
 			&item.PrimaryModel, &item.PrimaryCostCNY,
 			&item.HasHTML, &item.HasDoc, &item.HasCompare,
-			&excerptRaw, &item.Models, &item.AuthorName,
+			&excerptRaw, &item.Models, &item.AuthorName, &item.AuthorID,
 		); err != nil {
 			return nil, err
 		}
@@ -395,11 +418,6 @@ func GetPublicCreator(ctx context.Context, pool *db.Pool, creatorID string) (*Cr
 	profile.Items = items
 
 	return &profile, nil
-}
-
-func isInvalidUUIDError(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "22P02"
 }
 
 func loadExploreCategoryCounts(ctx context.Context, q queryer) (map[string]int, error) {
@@ -430,6 +448,8 @@ func loadExploreCategoryCounts(ctx context.Context, q queryer) (map[string]int, 
 	return buildCategoryCounts(found), nil
 }
 
+// buildCategoryCounts 固定四个类别桶：未知/脏类别只计入 all 不单列，
+// 保证前端 tab 集合稳定，不被数据库中的异常 category 值撑爆。
 func buildCategoryCounts(found map[string]int) map[string]int {
 	counts := map[string]int{
 		"all":           0,
@@ -453,6 +473,8 @@ func buildCategoryCounts(found map[string]int) map[string]int {
 
 // GetProjectBySlug loads project detail, ordered conversation nodes, artifacts
 // and deduplicated model filing records. Visibility enforcement is the caller's job.
+// 定位兼容 slug 与 UUID 两种形式（WHERE p.slug = $1 OR p.id::text = $1）；
+// 本函数对私有项目同样返回数据，handler 必须先校验 owner/公开态再输出。
 func GetProjectBySlug(ctx context.Context, pool *db.Pool, slug string) (*ProjectDetail, error) {
 	raw := pool.Raw()
 	if raw == nil {
@@ -488,6 +510,9 @@ func GetProjectBySlug(ctx context.Context, pool *db.Pool, slug string) (*Project
 		detail.Tags = []string{}
 	}
 
+	// fork 血缘（forked_from_id）只在父项目公开、或父项目同属当前 owner 时
+	// 才返回标题/slug，防止借血缘引用泄露他人私有项目的存在与标题；
+	// 父项目不可见时静默省略（ErrNoRows），不阻断详情页。
 	if forkedFromID != "" {
 		var parent ForkedFromRef
 		err := raw.QueryRow(ctx,
@@ -527,6 +552,9 @@ type queryer interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
+// getProjectNodes 按 created_at ASC, id ASC 输出稳定时序（同秒创建以 id 破平局）。
+// eval_scores 以 text 取出后做 json.Valid 校验：坏 JSON 直接丢弃该字段，
+// 而不是让 json.RawMessage 在响应序列化时炸掉整页。
 func getProjectNodes(ctx context.Context, q queryer, projectID string) ([]ProjectNode, error) {
 	rows, err := q.Query(ctx,
 		`SELECT id::text, COALESCE(parent_id::text, ''), branch_label, role, content,
@@ -570,6 +598,8 @@ func getProjectNodes(ctx context.Context, q queryer, projectID string) ([]Projec
 	return nodes, nil
 }
 
+// getProjectArtifacts 同 getProjectNodes：meta 经 json.Valid 过滤后才作为
+// RawMessage 输出；safety_checked 原样透出，供前端/handler 决定渲染策略。
 func getProjectArtifacts(ctx context.Context, q queryer, projectID string) ([]ProjectArtifact, error) {
 	rows, err := q.Query(ctx,
 		`SELECT id::text, artifact_type, COALESCE(title, ''), COALESCE(source_code, ''),
@@ -607,6 +637,9 @@ func getProjectArtifacts(ctx context.Context, q queryer, projectID string) ([]Pr
 	return artifacts, nil
 }
 
+// getProjectModelFilings 按 (model_name, filing_no) GROUP BY 去重，
+// 供详情页展示模型备案信息（合规要求）；Provider 取 MIN 仅为确定性取值，
+// 且 json:"-" 不对外输出。
 func getProjectModelFilings(ctx context.Context, q queryer, projectID string) ([]ModelFiling, error) {
 	rows, err := q.Query(ctx,
 		`SELECT model_name, COALESCE(model_filing_no, ''), COALESCE(MIN(COALESCE(model_provider, '')), '')
@@ -650,6 +683,8 @@ func buildExcerpt(raw string) string {
 }
 
 // IncrementProjectViews increments a public project's view counter by 1.
+// 单条 UPDATE 原子自增（无"读-改-写"竞态）；WHERE 限定 visibility='public'，
+// 私有项目即使被直接调用也不计数。防刷去重由 handler.shouldCountView 在调用前完成。
 func IncrementProjectViews(ctx context.Context, pool *db.Pool, projectID string) error {
 	raw := pool.Raw()
 	if raw == nil {
@@ -664,11 +699,14 @@ func IncrementProjectViews(ctx context.Context, pool *db.Pool, projectID string)
 	return err
 }
 
+// likePattern 转义 \ % _ 三个 LIKE 元字符，用户输入只作字面子串匹配，
+// 防止 "%" 之类输入变成全匹配通配符（结果失真 + 全表扫描）。
 func likePattern(raw string) string {
 	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	return "%" + replacer.Replace(raw) + "%"
 }
 
+// itoa 仅用于拼接 $n 占位符序号（内部整数，非用户输入），避免引入 strconv 依赖。
 func itoa(n int) string {
 	if n == 0 {
 		return "0"

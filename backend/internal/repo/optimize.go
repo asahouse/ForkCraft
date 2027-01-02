@@ -1,3 +1,12 @@
+// 模块职责：提示词优化引擎的仓储层——裁判候选节点加载（附带父节点 prompt 与
+// 用量/成本元数据）与裁判评分回写 conversation_nodes.eval_scores。
+// 调用链路：handler/optimize.go（Compress / Judge）→ LoadCandidateNodes /
+// SaveEvalScores → PostgreSQL conversation_nodes（自联查父节点）。
+// 关键不变量 / 安全边界：
+//   - 候选查询强制 project_id 约束，跨项目节点 ID 被静默省略，由 handler 以
+//     数量一致性校验拒绝（404），防止跨项目偷评；
+//   - eval_scores 仅接受合法 JSON 整体覆写（json.Valid 前置校验）；
+//   - 非法 UUID（PG 22P02）统一映射 ErrNotFound，不泄露驱动错误细节。
 package repo
 
 import (

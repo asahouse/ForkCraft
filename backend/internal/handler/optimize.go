@@ -1,3 +1,18 @@
+// 模块职责：提示词优化引擎 HTTP 层——compress（对话祖先链压缩重写）与
+// judge（多候选回复裁判评分排名），均为一次性非流式 REST（统一响应信封），
+// 共享每用户单飞锁与积分预扣/结算逻辑（beginOptimizeRun）。
+// 调用链路：POST /api/v1/projects/{id}/optimize/{compress|judge}
+//
+//	→ OptimizeHandler → repo（归属校验/祖先链/候选节点/评分落库）
+//	→ billing.RunLocker + billing.Ledger → optimizer.Compress/Judge
+//	→ 各上游模型平台（单次 HTTP 调用，90s 超时）。
+//
+// 关键不变量 / 安全边界：
+//   - 计费：预扣 2 积分，成功实扣 1、失败全额退；结算在 Ledger 内部使用独立
+//     context.Background()+超时，客户端断连不影响退款落账。
+//   - done 回调必须 defer：先结算再放锁，任何 early-return 路径都不能泄漏锁或吞掉预扣。
+//   - BYOK 密钥仅经 X-BYOK-Config 头进入局部变量，零持久化零日志。
+
 package handler
 
 import (
@@ -20,6 +35,7 @@ import (
 	"forkcraft/backend/internal/repo"
 )
 
+// 请求护栏：64KB 体上限、judge 候选至多 6 个、单次上游调用 90s 超时。
 const (
 	optimizeMaxBodyBytes  = 64 << 10
 	optimizeMaxCandidates = 6
@@ -105,6 +121,8 @@ func (h *OptimizeHandler) loggerOrDefault() *slog.Logger {
 // mode, pre-holds 2 credits. The returned done callback settles the hold
 // (actual=1 on success, full refund otherwise) and releases the lock; it must
 // always be deferred. ok=false means an error response was already written.
+// 结算走 Ledger 的独立 background ctx（见 SettleCreditsWithReason），断连不吞退款；
+// 预扣失败必须立刻放锁，否则用户会被锁死到 TTL 过期。
 func (h *OptimizeHandler) beginOptimizeRun(w http.ResponseWriter, r *http.Request, ownerID, reqID, mode string) (done func(success bool), ok bool) {
 	release := func() {}
 	if h.locker != nil {
@@ -186,6 +204,8 @@ func writeOptimizeFailure(w http.ResponseWriter, reqID string, f *optimizeFailur
 	httpx.WriteErrorWithMessage(w, f.status, f.code, reqID, f.message)
 }
 
+// writeOptimizerError 将 optimizer 错误码映射为 HTTP 状态与固定中文文案；
+// 不回显上游原始响应，避免泄漏密钥或内部实现细节。
 func writeOptimizerError(w http.ResponseWriter, reqID string, err error) {
 	code := optimizer.ErrorCode(err)
 	status := http.StatusBadGateway
@@ -219,30 +239,53 @@ func writeOptimizerError(w http.ResponseWriter, reqID string, err error) {
 	httpx.WriteErrorWithMessage(w, status, httpCode, reqID, message)
 }
 
-// Compress handles POST /api/v1/projects/{id}/optimize/compress.
-func (h *OptimizeHandler) Compress(w http.ResponseWriter, r *http.Request) {
-	reqID := httpx.RequestIDFromContext(r.Context())
-	ownerID, ok := auth.UserIDFromContext(r.Context())
+// setupOptimizeRequest 是 Compress/Judge 共享的请求前置检查：鉴权（401）、
+// 项目 UUID 格式（400）、64KB 限长解码 JSON 到 body（400）、归属校验
+// （仅项目所有者可优化；不存在/非本人统一 404，存储故障 500）。
+// 失败时自行写错误响应并返回 ok=false，调用方直接 return。
+func (h *OptimizeHandler) setupOptimizeRequest(w http.ResponseWriter, r *http.Request, reqID string, body any) (ownerID, projectID string, ok bool) {
+	ownerID, ok = auth.UserIDFromContext(r.Context())
 	if !ok {
 		httpx.WriteError(w, http.StatusUnauthorized, httpx.CodeUnauthorized, reqID)
-		return
+		return "", "", false
 	}
 
-	projectID := strings.TrimSpace(r.PathValue("id"))
+	projectID = strings.TrimSpace(r.PathValue("id"))
 	if !isUUID(projectID) {
 		httpx.WriteErrorWithMessage(w, http.StatusBadRequest, httpx.CodeBadRequest, reqID, "invalid project id")
-		return
+		return "", "", false
 	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, optimizeMaxBodyBytes)
-	var req optimizeCompressRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(body); err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
 			httpx.WriteErrorWithMessage(w, http.StatusBadRequest, httpx.CodeBadRequest, reqID, "request body too large")
-			return
+			return "", "", false
 		}
 		httpx.WriteErrorWithMessage(w, http.StatusBadRequest, httpx.CodeBadRequest, reqID, "invalid JSON body")
+		return "", "", false
+	}
+
+	project, err := h.store.GetProjectForOwner(r.Context(), projectID, ownerID)
+	if err != nil {
+		writeStoreError(w, reqID, err)
+		return "", "", false
+	}
+	if project == nil {
+		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, reqID)
+		return "", "", false
+	}
+	return ownerID, projectID, true
+}
+
+// Compress handles POST /api/v1/projects/{id}/optimize/compress.
+func (h *OptimizeHandler) Compress(w http.ResponseWriter, r *http.Request) {
+	// 步骤 1：共享前置检查（鉴权/体限额/归属），再做 target_node_id 与计费模式校验。
+	reqID := httpx.RequestIDFromContext(r.Context())
+	var req optimizeCompressRequest
+	ownerID, projectID, ok := h.setupOptimizeRequest(w, r, reqID, &req)
+	if !ok {
 		return
 	}
 
@@ -262,22 +305,16 @@ func (h *OptimizeHandler) Compress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	project, err := h.store.GetProjectForOwner(r.Context(), projectID, ownerID)
-	if err != nil {
-		writeStoreError(w, reqID, err)
-		return
-	}
-	if project == nil {
-		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, reqID)
-		return
-	}
-
+	// 步骤 2：resolveTarget 按模式解析上游地址与密钥
+	// （BYOK 头瞬态凭证或平台环境变量密钥），失败即 4xx/5xx 返回。
 	target, fail := h.resolveTarget(r, mode, provider, modelName)
 	if fail != nil {
 		writeOptimizeFailure(w, reqID, fail)
 		return
 	}
 
+	// 步骤 3：单飞锁 + 预扣 2 积分；succeeded 默认 false，
+	// 任何失败早退路径都由 defer 全额退款并放锁。
 	done, runOK := h.beginOptimizeRun(w, r, ownerID, reqID, mode)
 	if !runOK {
 		return
@@ -285,6 +322,7 @@ func (h *OptimizeHandler) Compress(w http.ResponseWriter, r *http.Request) {
 	succeeded := false
 	defer func() { done(succeeded) }()
 
+	// 步骤 4：加载目标节点为止的祖先链，转成 optimizer 的对话轮次序列。
 	chain, err := h.store.GetAncestorChain(r.Context(), projectID, req.TargetNodeID, nil)
 	if err != nil {
 		writeStoreError(w, reqID, err)
@@ -304,6 +342,8 @@ func (h *OptimizeHandler) Compress(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	// 步骤 5：90s 超时调用压缩引擎（单次非流式上游 HTTP）；
+	// 客户端已断连则静默返回——响应写不出去，退款由 defer 兜底。
 	callCtx, cancel := context.WithTimeout(r.Context(), optimizeTimeout)
 	defer cancel()
 
@@ -334,34 +374,18 @@ func (h *OptimizeHandler) Compress(w http.ResponseWriter, r *http.Request) {
 		"token_in", tokenIn,
 		"token_out", tokenOut,
 	)
+	// 步骤 6：成功才实扣 1 积分（defer 结算 actual=1），返回压缩结果信封。
 	succeeded = true
 	httpx.WriteJSON(w, http.StatusOK, reqID, result)
 }
 
 // Judge handles POST /api/v1/projects/{id}/optimize/judge.
 func (h *OptimizeHandler) Judge(w http.ResponseWriter, r *http.Request) {
+	// 步骤 1：共享前置检查（鉴权/体限额/归属），再校验候选 ID（≤6、UUID、去重）与计费模式。
 	reqID := httpx.RequestIDFromContext(r.Context())
-	ownerID, ok := auth.UserIDFromContext(r.Context())
-	if !ok {
-		httpx.WriteError(w, http.StatusUnauthorized, httpx.CodeUnauthorized, reqID)
-		return
-	}
-
-	projectID := strings.TrimSpace(r.PathValue("id"))
-	if !isUUID(projectID) {
-		httpx.WriteErrorWithMessage(w, http.StatusBadRequest, httpx.CodeBadRequest, reqID, "invalid project id")
-		return
-	}
-
-	r.Body = http.MaxBytesReader(w, r.Body, optimizeMaxBodyBytes)
 	var req optimizeJudgeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			httpx.WriteErrorWithMessage(w, http.StatusBadRequest, httpx.CodeBadRequest, reqID, "request body too large")
-			return
-		}
-		httpx.WriteErrorWithMessage(w, http.StatusBadRequest, httpx.CodeBadRequest, reqID, "invalid JSON body")
+	ownerID, projectID, ok := h.setupOptimizeRequest(w, r, reqID, &req)
+	if !ok {
 		return
 	}
 
@@ -377,22 +401,14 @@ func (h *OptimizeHandler) Judge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	project, err := h.store.GetProjectForOwner(r.Context(), projectID, ownerID)
-	if err != nil {
-		writeStoreError(w, reqID, err)
-		return
-	}
-	if project == nil {
-		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, reqID)
-		return
-	}
-
+	// 步骤 2：解析上游调用目标（同 Compress）。
 	target, fail := h.resolveTarget(r, mode, provider, modelName)
 	if fail != nil {
 		writeOptimizeFailure(w, reqID, fail)
 		return
 	}
 
+	// 步骤 3：单飞锁 + 预扣 2 积分，defer 保证失败全额退款并放锁。
 	done, runOK := h.beginOptimizeRun(w, r, ownerID, reqID, mode)
 	if !runOK {
 		return
@@ -400,6 +416,8 @@ func (h *OptimizeHandler) Judge(w http.ResponseWriter, r *http.Request) {
 	succeeded := false
 	defer func() { done(succeeded) }()
 
+	// 步骤 4：加载候选节点；数量必须与请求完全一致（任一 ID 不属于本项目即 404，
+	// 防止跨项目偷评）。原始 prompt 取候选共同父节点的内容。
 	nodes, err := h.store.LoadCandidateNodes(r.Context(), projectID, nodeIDs)
 	if err != nil {
 		writeStoreError(w, reqID, err)
@@ -431,6 +449,7 @@ func (h *OptimizeHandler) Judge(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	// 步骤 5：90s 超时调用裁判引擎；断连则静默返回，退款由 defer 兜底。
 	callCtx, cancel := context.WithTimeout(r.Context(), optimizeTimeout)
 	defer cancel()
 
@@ -452,6 +471,8 @@ func (h *OptimizeHandler) Judge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 步骤 6：逐候选持久化评分（供工作台展示与后续 fork 决策）；
+	// 任一保存失败即报错退出（succeeded 仍为 false，全额退款）。
 	for _, ranking := range result.ModelRankings {
 		payload, err := json.Marshal(ranking)
 		if err != nil {
@@ -485,10 +506,13 @@ func (h *OptimizeHandler) Judge(w http.ResponseWriter, r *http.Request) {
 		"token_in", tokenIn,
 		"token_out", tokenOut,
 	)
+	// 步骤 7：成功实扣 1 积分并返回排名结果信封。
 	succeeded = true
 	httpx.WriteJSON(w, http.StatusOK, reqID, result)
 }
 
+// normalizeOptimizeMode 规范化计费模式与提供方：byok 模式强制 provider=byok；
+// credits 模式拒绝 byok provider 并校验平台白名单，防止计费口径被绕过。
 func normalizeOptimizeMode(mode, provider, modelName string) (string, string, string, *optimizeFailure) {
 	m := strings.ToLower(strings.TrimSpace(mode))
 	if m == "" {
@@ -521,6 +545,8 @@ func normalizeOptimizeMode(mode, provider, modelName string) (string, string, st
 	return m, p, name, nil
 }
 
+// resolveTarget 解析上游调用目标：byok 模式用请求头瞬态凭证（必须显式指定模型），
+// 平台模式回退默认模型并读取环境变量密钥；密钥只存在于返回的 Target 结构中。
 func (h *OptimizeHandler) resolveTarget(r *http.Request, mode, provider, modelName string) (optimizer.Target, *optimizeFailure) {
 	if mode == "byok" {
 		if modelName == "" {
@@ -612,6 +638,8 @@ func parseOptimizeBYOK(rawHeader string) (string, string, error) {
 
 		var cfg map[string]byokCredential
 		if err := json.Unmarshal(data, &cfg); err == nil && len(cfg) > 0 {
+			// 槽位映射按 optimizer/default/slot_0 优先，否则按键名排序取首个有效
+			// 凭证——map 遍历无序，排序保证同一配置每次解析结果确定。
 			for _, preferred := range []string{"optimizer", "default", "slot_0"} {
 				if cred, ok := cfg[preferred]; ok {
 					base, key := strings.TrimSpace(cred.BaseURL), strings.TrimSpace(cred.APIKey)

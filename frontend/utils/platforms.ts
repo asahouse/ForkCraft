@@ -1,3 +1,7 @@
+// 模块职责：导入来源平台元数据注册表（分组 / 图标 / 分享域名 / 导出指引）与分享链接识别。
+// 渲染模式：SSR / SPA 通用（纯函数，链接解析使用标准 URL API）。
+// 关键数据流：用户粘贴分享口令 / 链接 → recognizeShareUrl 提取 https URL → 域名匹配平台 → 导入向导预填。
+// 安全边界：仅接受 https 链接；识别结果只用于前端预填，链接内容的抓取与脱敏由 Go 后端执行。
 import type { UCASSourcePlatform } from './ucas'
 
 export type PlatformGroup = 'coding_agent' | 'chat_agent'
@@ -12,6 +16,9 @@ export interface ImportPlatformMeta {
   exportGuide: string
 }
 
+// ==================== 1. 平台元数据注册表 ====================
+// shareDomains 列出可注册域（含历史 / 别名域），子域名按后缀匹配；
+// manual 为兜底入口：无分享域名，仅支持上传文件或粘贴文本。
 export const IMPORT_PLATFORMS: ImportPlatformMeta[] = [
   {
     id: 'qoder',
@@ -159,6 +166,7 @@ export const IMPORT_PLATFORMS: ImportPlatformMeta[] = [
   }
 ]
 
+// ==================== 2. 分组视图与按 id 查找 ====================
 export const CODING_AGENT_PLATFORMS: ImportPlatformMeta[] = IMPORT_PLATFORMS.filter(
   (item) => item.group === 'coding_agent'
 )
@@ -176,6 +184,7 @@ export function getImportPlatformMeta(id: string | null | undefined): ImportPlat
   return platformById.get(id) ?? null
 }
 
+// ==================== 3. 分享链接 / 口令识别 ====================
 export interface ShareUrlRecognition {
   valid: boolean
   normalizedUrl?: string
@@ -185,11 +194,15 @@ export interface ShareUrlRecognition {
   error?: string
 }
 
+// 精确域或子域后缀匹配：必须等于域或以 ".域" 结尾，防止形近域名伪造混入。
 function hostMatchesDomain(hostname: string, domain: string): boolean {
   return hostname === domain || hostname.endsWith(`.${domain}`)
 }
 
+// 从任意富文本（分享口令）中提取第一个 https 链接；字符类排除空白、引号与中文闭合标点，
+// 避免「点击查看：https://xxx，复制此链接」这类口令把尾部中文标点吞进 URL。
 const SHARE_URL_PATTERN = /https:\/\/[^\s<>"'`）】》」』，。！？；：]+/i
+// 再剥掉 URL 末尾的中英文标点（聊天软件复制链接时常自动附加句读 / 括号）。
 const TRAILING_URL_PUNCTUATION = /[.,;:!?、)\]}>"'`）】》」』，。！？；：]+$/
 
 function extractShareUrl(text: string): string {
@@ -198,6 +211,8 @@ function extractShareUrl(text: string): string {
   return match[0].replace(TRAILING_URL_PUNCTUATION, '')
 }
 
+// 迭代剥离行首的【标题】/[标题] 等括号前缀与「点击查看 / 分享给你」等引导语；
+// 最多 8 轮且内容不再变化即停止：既防止病态输入导致死循环，也保留真实标题文本。
 function stripPlatformPrefixes(text: string): string {
   let current = text.trim()
   const bracketPrefix = /^(?:【[^】]{1,60}】|\[[^\]]{1,60}\]|（[^）]{1,60}）|\([^)]{1,60}\))\s*/
@@ -210,6 +225,7 @@ function stripPlatformPrefixes(text: string): string {
   return current
 }
 
+// 标题启发式：优先取 URL 之前的非空文本（分享口令通常标题在前链接在后），其次取链接之后的文本。
 function extractShareTitle(fullText: string, url: string): string {
   const urlIndex = fullText.indexOf(url)
   const before = urlIndex >= 0 ? fullText.slice(0, urlIndex) : ''
@@ -229,6 +245,7 @@ function extractShareTitle(fullText: string, url: string): string {
   return ''
 }
 
+// 识别入口：提取 URL → 强制 https → 归一化 hostname → 按「最长匹配域名」选定平台。
 export function recognizeShareUrl(rawInput: string): ShareUrlRecognition {
   const trimmed = (rawInput ?? '').trim()
   if (!trimmed) {
@@ -260,7 +277,9 @@ export function recognizeShareUrl(rawInput: string): ShareUrlRecognition {
     return { valid: false, platform: null, ...extra, error: '仅支持 https:// 安全分享链接' }
   }
 
+  // 去掉 FQDN 末尾的点并统一小写，保证大小写 / 尾点变体也能命中域名表
   const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '')
+  // 多平台域名存在后缀包含关系时，取命中最长的域名，保证更具体的子域品牌胜出
   let matched: ImportPlatformMeta | null = null
   let matchedDomainLength = -1
   for (const platform of IMPORT_PLATFORMS) {

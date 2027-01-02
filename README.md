@@ -27,31 +27,33 @@ forkcraft/
 │   │   ├── api/main.go          # 主 API（:8080，REST + 多模型并发 SSE + 鉴权 + 计费）
 │   │   ├── sandbox/main.go      # 独立沙盒域服务（:8090，强 CSP + connect-src 'none'）
 │   │   └── genkeys/main.go      # 16 位测试/充值卡密批量生成工具
-│   ├── internal/                # auth / handler / llm / optimizer / redactor / billing / repo / ucas / sandbox
-│   ├── migrations/              # PostgreSQL 迁移（0001_init.sql / 0002_auth_password.sql / 0003_project_tags.sql）
+│   ├── internal/                # auth / handler / linkfetch / llm / optimizer / redactor / billing / repo / ucas / sandbox
+│   ├── migrations/              # PostgreSQL 迁移（0001_init ~ 0005_project_source_meta.sql）
 │   ├── Dockerfile.api
 │   ├── Dockerfile.sandbox
 │   └── go.mod
 ├── frontend/                    # Nuxt 3（Vue 3 <script setup> + Tailwind CSS）混合渲染前端
 │   ├── pages/
 │   │   ├── index.vue            # 精选广场首页（ssr: true，三段比例侧栏 + 真分页 + 标签筛选）
-│   │   ├── p/[slug].vue         # 作品展示页与过程时间轴（ssr: true + OG Meta + 只读弹窗）
-│   │   ├── my.vue               # 我的作品管理（筛选 / 编辑标题与标签 / 切换可见性 / 删除）
-│   │   ├── studio/[id].vue      # 分叉并发对比工作台（ssr: false 纯 SPA）
-│   │   ├── import.vue           # 多源导入与脱敏预览（ssr: false 纯 SPA）
-│   │   └── settings.vue         # BYOK 本地配置、卡密核销与积分流水（ssr: false 纯 SPA）
-│   ├── components/              # SandboxFrame / SafeMarkdown / ReadOnlyArtifactModal / ModelCostBadge / CompareGrid / ContextPruner / OptimizeDrawer / BattleCardExporter / AuthModal
+│   │   ├── p/[slug].vue         # 作品展示页与过程时间轴（ssr: true + OG Meta + 沙盒 + 源码下载 + 5 维评分）
+│   │   ├── u/[id].vue           # 创作者公开主页（ssr: true，公开作品/浏览/被复刻汇总）
+│   │   ├── my.vue               # 我的作品与收藏管理（筛选 / 编辑 / 一键脱敏恢复 / 可见性 / 删除）
+│   │   ├── studio/[id].vue      # 分叉并发对比工作台（ssr: false 纯 SPA，含免登录 /studio/demo）
+│   │   ├── import.vue           # 多源导入、外链抓取、空白提示词直达与脱敏预览（ssr: false 纯 SPA）
+│   │   └── settings.vue         # BYOK 本地配置与离线校验、卡密核销与分页积分流水（ssr: false 纯 SPA）
+│   ├── components/              # ProjectCard / ExploreFilterSidebar / ProjectStage / ProjectTimeline / ProjectSidebar / ProjectEvalScoresCard / SandboxFrame / SafeMarkdown / CompareGrid / ContextPruner / OptimizeDrawer / BattleCardExporter / AuthModal / Import*
 │   ├── composables/             # useAuth / useByok / useRedactor / useReplayStream
-│   ├── utils/                   # ucas / markdown / models / studio / demoSolar
+│   ├── utils/                   # ucas / markdown / models / platforms / evalScores / studio / qrcode / battleCardCanvas / demo* / exploreFallback / importSample
 │   ├── public/icons/models/     # 14 枚本地模型 SVG 图标
 │   ├── assets/css/main.css
 │   ├── app.vue
 │   ├── nuxt.config.ts
 │   ├── package.json
 │   └── Dockerfile
+├── renderer/                    # Playwright 无头渲染微服务（:8095，供非 SSR 分享页回退解析）
 ├── deploy/                      # 单机全栈编排与 Nginx 网关配置
-│   ├── docker-compose.yml       # 6 容器：nginx / frontend / go-api / go-sandbox / postgres / redis
-│   ├── nginx/default.conf       # 主站分流（/api/ 直连 go-api 关闭缓冲）+ 独立沙盒域
+│   ├── docker-compose.yml       # 7 容器：nginx / frontend / go-api / go-sandbox / link-renderer / postgres / redis
+│   ├── nginx/default.conf       # 主站分流（/api/ 直连 go-api 关闭缓冲，21MB 上限）+ 独立沙盒域
 │   └── .env.example
 ├── extension/                   # Chrome MV3 一键采集插件（最小权限）
 ├── docs/                        # 核心设计、商业、调研与评测报告
@@ -69,7 +71,7 @@ forkcraft/
 # 1. 复制环境变量模板并按需修改
 cp deploy/.env.example deploy/.env
 
-# 2. 启动全栈 6 个容器（Nginx + Nuxt 3 + Go API + Go Sandbox + PostgreSQL 16 + Redis 7）
+# 2. 启动全栈 7 个容器（Nginx + Nuxt 3 + Go API + Go Sandbox + Link Renderer + PostgreSQL 16 + Redis 7）
 docker compose -f deploy/docker-compose.yml up -d --build
 
 # 3. 检查服务状态与健康检查
@@ -91,6 +93,8 @@ curl -s http://localhost/api/v1/health
 
 ## 文档索引
 
+- **[docs/CODE_WALKTHROUGH.md](docs/CODE_WALKTHROUGH.md)** — **人工维护者全景架构与代码阅读导览**（7 容器拓扑、Nuxt 3 隐式约定、6 大链路追踪、数据库不变量与 Cookbook 速查表）
+- **[docs/pm/UX_PM_RUBRIC.md](docs/pm/UX_PM_RUBRIC.md)** — PM 与体验官级量化评核标准（硬门槛 + 9 层交互 + CXO 五维 + CRISP + 代码可读性达标线）
 - [AGENTS.md](AGENTS.md) — AI 编码协作入口：RFC-2119 硬铁律与 LLM 上下文切片表
 - [docs/ai_implementation_spec.md](docs/ai_implementation_spec.md) — AI 编码驱动级技术落实规范书（UCAS v1.0、REST/SSE 契约、`SPEC-01`~`SPEC-08`）
 - [docs/mvp_prd_and_8week_plan.md](docs/mvp_prd_and_8week_plan.md) — MVP 详细技术 PRD、8 周单人排期表与 Go/Kill 决策红线
@@ -109,5 +113,4 @@ curl -s http://localhost/api/v1/health
 | **P0–P1** | ✅ 已完成 | 尽调 BP、PRD v2.0、UCAS v1.0 协议、UI 设计规范与原型 |
 | **MVP (`SPEC-01`~`08`)** | ✅ 全部完成 | 全栈 6 容器、导入脱敏、安全沙盒、并发 SSE 对比、压缩/5 维评分、积分账本与卡密、机审、MV3 插件与战报导出（Issues `#1`–`#8` 已关闭） |
 | **体验打磨 Round 1** | ✅ 已完成 | `/auth/me` & `/auth/logout`、`/my` 管理与标签、真 SQL 分页与全库分类计数、三段比例侧栏、HTML/MD 只读弹窗、14 枚模型图标、全站巡检修复 |
-| **Phase 2（当前推进）** | 🔄 进行中 | 首页防抖搜索框（`B-01`）、公开作品一键真 Fork 与来源溯源（`B-02`~`B-05`）、375px 移动端递归适配与实验室左栏抽屉（`B-13`~`B-15`） |
-| **Phase 3（中期规划）** | ⏳ 待排期 | 创作者主页（`/u/[id]`）、收藏轻互动、安全嵌入代码、创作者统计看板与战报参数溯源（`B-06`~`B-12`, `B-16`） |
+| **Phase 2 & 3（体验与 PM 闭环）** | ✅ 已完成 | 首页防抖搜索与 URL 双向同步、创作者主页 `/u/[id]`、收藏与登录续接、按节点分叉与默认展示切换、零 401 会话探针、真实可扫二维码战报、源码下载、空白提示词实验、一键脱敏恢复、全栈模块化拆分与结构化中文注释 |

@@ -1,3 +1,17 @@
+// 模块职责：独立沙盒渲染服务（go-sandbox）。把用户生成/上传的 HTML/SVG 产物以 text/html
+// 输出给浏览器 iframe，并对每个响应（含错误页）强制施加 CSP 等安全头。
+// 调用链路：主站 go-api（internal/handler/public.go、replay.go）用共享签名密钥签发
+// 短时预览 URL（环境变量 SANDBOX_SIGNING_SECRET，兼容旧名 SANDBOX_SECRET）→
+// 浏览器 iframe 直接访问本服务 GET /render/{artifact_id}?t=..&exp=.. →
+// pgArtifactLoader 联查 artifacts + projects（可见性/审核态）→ internal/sandbox.VerifyArtifactToken 验签。
+// 关键不变量 / 安全边界：
+//   - 物理域名隔离：本服务必须绑定与主站完全不同的根域名。产物内恶意 JS 即便执行，
+//     也因 Origin 不同而读不到主站 cookie/localStorage；主站 iframe 的 sandbox 属性不含 allow-same-origin。
+//   - CSP 阻断外联：default-src 'none' 起步，connect-src 'none' 封死 fetch/XHR/WebSocket 外传，
+//     form-action 'none' 封死表单外传；nosniff 防 MIME 混淆，no-referrer 防 URL 中的令牌泄漏给第三方。
+//   - 两种访问模式：public + safety_checked 的产物可永久公开直访；其余（私有/未过机审）
+//     必须携带绑定 artifactID+exp 的短时 HMAC 令牌，供所有者预览未审核内容，无状态、不落库。
+
 package main
 
 import (
@@ -39,6 +53,8 @@ type ArtifactLoader interface {
 	LoadArtifact(ctx context.Context, artifactID string) (*ArtifactRecord, error)
 }
 
+// pgArtifactLoader 一次 JOIN 取回产物源码与父项目的 visibility/audit_status：
+// 授权判定（能否直访）依赖项目级状态，必须与产物同一查询原子读取，避免两次查询间的竞态。
 type pgArtifactLoader struct {
 	pool *db.Pool
 }
@@ -92,6 +108,7 @@ func (h *RenderHandler) now() time.Time {
 
 // Render handles GET /render/{artifact_id}.
 func (h *RenderHandler) Render(w http.ResponseWriter, r *http.Request) {
+	// 步骤 1：路径参数必须是合法 UUID，非法直接 400，杜绝畸形输入进入 SQL 层。
 	artifactID := strings.TrimSpace(r.PathValue("artifact_id"))
 	if !isUUID(artifactID) {
 		h.writeError(w, http.StatusBadRequest, "400 Invalid artifact_id")
@@ -103,6 +120,7 @@ func (h *RenderHandler) Render(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 步骤 2：加载产物及父项目状态；存储未配置/不可用返回 503，与 404（产物不存在）明确区分。
 	rec, err := h.loader.LoadArtifact(r.Context(), artifactID)
 	if err != nil {
 		switch {
@@ -120,9 +138,12 @@ func (h *RenderHandler) Render(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 步骤 3：授权判定。
 	// Public projects with safety-checked artifacts are directly renderable.
 	// Everything else (private/unlisted, unchecked artifacts) requires a valid
 	// short-lived HMAC token bound to the artifact id and expiry.
+	// 为什么用 HMAC 令牌而非会话/查表：沙盒在另一个根域名上，拿不到主站登录 cookie；
+	// HMAC(artifactID:exp) 无状态验签即可放行所有者预览，令牌过期即失效，无需撤销存储。
 	directAccess := rec.Visibility == "public" && rec.SafetyChecked
 	if !directAccess {
 		query := r.URL.Query()
@@ -136,16 +157,20 @@ func (h *RenderHandler) Render(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 步骤 4：SVG 产物包一层居中展示的 HTML 壳；HTML 产物原样输出。
 	body := rec.SourceCode
 	if rec.ArtifactType == "svg" {
 		body = wrapSVG(rec.SourceCode)
 	}
 
+	// 步骤 5：先写安全头再写正文，确保产物脚本在受限 CSP 下运行。
 	applySecurityHeaders(w, h.csp)
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.WriteString(w, body)
 }
 
+// writeError 的错误页同样施加全套安全头：错误响应也是本 Origin 的 HTML，
+// 不能成为绕过 CSP/nosniff 的缺口。
 func (h *RenderHandler) writeError(w http.ResponseWriter, status int, title string) {
 	applySecurityHeaders(w, h.csp)
 	w.WriteHeader(status)
@@ -233,6 +258,8 @@ func main() {
 	loader := pgArtifactLoader{pool: pool}
 	mux := newMux(loader, cfg.Secret, cfg.FrameAncestors, pool)
 
+	// 与主服务不同，本服务无 SSE 长连接，响应是一次性 HTML，
+	// 因此可以放心设置 Read/WriteTimeout 抵御慢速读写攻击。
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           mux,
@@ -269,6 +296,11 @@ func main() {
 	}
 }
 
+// buildCSP 构造产物页的 CSP。为什么允许 unsafe-inline/unsafe-eval 脚本与白名单 CDN：
+// 产物是单文件 HTML，内联脚本与图表/3D 库是核心功能，禁掉即不可用；
+// 安全模型不靠禁脚本，而靠 connect-src 'none' + form-action 'none' 封死数据外传通道，
+// 再叠加物理域名隔离兜底。frame-ancestors 限定谁有权嵌入本页，
+// 未配置时取 'none'（fail-closed：宁可拒绝嵌入也不默认放开）。
 func buildCSP(frameAncestors string) string {
 	frameAncestors = strings.TrimSpace(frameAncestors)
 	if frameAncestors == "" {
@@ -280,6 +312,9 @@ func buildCSP(frameAncestors string) string {
 	)
 }
 
+// applySecurityHeaders 是所有响应（成功与错误）的统一出口：
+// nosniff 禁止浏览器把响应嗅探成其他类型；no-referrer 防止带 HMAC 令牌的 URL
+// 通过 Referer 泄漏给产物内引用的第三方资源。
 func applySecurityHeaders(w http.ResponseWriter, csp string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")

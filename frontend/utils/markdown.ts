@@ -1,3 +1,9 @@
+// 模块职责：安全 Markdown 子集解析器——只产出结构化 token，绝不生成 HTML 字符串。
+// 渲染模式：SSR / SPA 通用（纯函数）。
+// 关键数据流：模型输出 / 导入文稿 Markdown → parseMarkdownBlocks → SafeMarkdown 组件逐 token 用 {{ }} 插值渲染。
+// 安全边界：原始 HTML 不被解析、按纯文本保留；所有文本经 Vue 插值自动转义；链接经 isSafeHref
+//   协议白名单（http/https/mailto/站内相对路径/#锚点）过滤，拦截 javascript: 等伪协议——从源头杜绝 XSS。
+// ==================== 1. Token 类型与链接白名单 ====================
 export type InlineTokenType = 'text' | 'code' | 'strong' | 'em' | 'link'
 
 export interface InlineToken {
@@ -23,6 +29,7 @@ export type MarkdownBlock =
   | { type: 'table'; headers: InlineToken[][]; rows: InlineToken[][][] }
   | { type: 'hr' }
 
+// 白名单而非黑名单：只放行已知安全协议，任何未知 scheme（javascript: / data: 等）一律拒绝。
 export function isSafeHref(href: string): boolean {
   const value = href.trim()
   if (!value) return false
@@ -30,6 +37,7 @@ export function isSafeHref(href: string): boolean {
   return /^(https?:\/\/|mailto:)/i.test(value)
 }
 
+// ==================== 2. 行内解析（代码 / 粗体 / 斜体 / 链接） ====================
 /**
  * Parses a small safe markdown subset into tokens. Raw HTML is intentionally
  * never interpreted; it stays plain text and templates render it via Vue
@@ -61,6 +69,7 @@ export function parseInline(input: string): InlineToken[] {
       }
     }
 
+    // 先判 ** 粗体再判单 * 斜体，防止粗体标记被斜体分支抢先消费
     if (char === '*' && source[i + 1] === '*') {
       const end = source.indexOf('**', i + 2)
       if (end > i + 2) {
@@ -100,6 +109,7 @@ export function parseInline(input: string): InlineToken[] {
       }
     }
 
+    // 未闭合的标记不成 token，退回纯文本缓冲（宁可少渲染也不错渲染）
     buffer += char
     i += 1
   }
@@ -109,6 +119,7 @@ export function parseInline(input: string): InlineToken[] {
   return tokens
 }
 
+// ==================== 3. 块级解析（标题 / 代码 / 表格 / 列表 / 引用 / 段落） ====================
 function isTableSeparator(line: string): boolean {
   const trimmed = line.trim()
   if (!trimmed.includes('-') || !trimmed.includes('|')) return false
@@ -124,6 +135,7 @@ function splitTableRow(line: string): string[] {
   return trimmed.split('|').map((cell) => cell.trim())
 }
 
+// 段落合并的边界判断：遇到空行或任一新块起始即停止续行，保证后续块被正确分派。
 function isBlockStart(lines: string[], index: number): boolean {
   const line = lines[index] || ''
   if (!line.trim()) return true
@@ -165,6 +177,8 @@ export function parseMarkdownBlocks(source: string): MarkdownBlock[] {
       continue
     }
 
+    // 标题锚点 id 用递增计数器（sec-0、sec-1…）而非文本 slug：
+    // 中文 / 同名 / 特殊字符标题不会产生重复或非法 id，目录跳转与正文渲染共用同一计数器保持对齐。
     const headingMatch = line.match(/^(#{1,6})\s+(.*)$/)
     if (headingMatch) {
       const level = headingMatch[1].length
@@ -224,6 +238,7 @@ export function parseMarkdownBlocks(source: string): MarkdownBlock[] {
       continue
     }
 
+    // 兜底：连续普通文本行合并为一个段落（空格连接），与常见 Markdown 软换行语义一致
     const paragraphLines: string[] = [line]
     i += 1
     while (i < lines.length && !isBlockStart(lines, i)) {
@@ -236,6 +251,7 @@ export function parseMarkdownBlocks(source: string): MarkdownBlock[] {
   return blocks
 }
 
+// 目录只取一、二级标题：更深层级过噪；id 与 parseMarkdownBlocks 同源，可直接锚点定位。
 export function extractMarkdownHeadings(source: string): MarkdownHeading[] {
   return parseMarkdownBlocks(source).filter(
     (block): block is MarkdownHeading => block.type === 'heading' && block.level <= 2

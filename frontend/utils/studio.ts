@@ -1,4 +1,7 @@
 // 对比实验室共享类型与纯函数工具（Token 估算、裁剪统计、纯文本行级 Diff、文本分段）。
+// 渲染模式：SSR / SPA 通用（纯函数，不依赖浏览器 / Node 专属 API）。
+// 关键数据流：对比槽位 SSE 流式文本 → Token 估算 / 裁剪统计 → 行级 Diff 与「评述 / 代码」分段视图。
+// 安全边界：所有函数只输出纯文本数据结构，模板必须用 {{ }} 插值渲染，绝不拼接 HTML。
 
 export type SlotStatus = 'idle' | 'queued' | 'streaming' | 'done' | 'error' | 'stopped'
 
@@ -61,6 +64,7 @@ export interface PruneStats {
   savedPercent: number
 }
 
+// CJK 区间覆盖扩展 A / 基本汉字、日文假名、韩文音节——这些字符在主流分词器中约 1 字符 ≈ 1 Token。
 const CJK_PATTERN = /[\u3400-\u4DBF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/g
 
 /**
@@ -76,6 +80,7 @@ export function estimateTokens(text: string): number {
   return cjkCount + restTokens
 }
 
+// 裁剪统计：脏 tokens（非有限值 / 负数）按 0 处理，保证「节省百分比」分母可信；prunedIds 用 Set 去重。
 export function computePruneStats(nodes: PruneNodeLike[], prunedIds: string[]): PruneStats {
   const prunedSet = new Set(Array.isArray(prunedIds) ? prunedIds : [])
   let totalTokens = 0
@@ -101,6 +106,7 @@ export function computePruneStats(nodes: PruneNodeLike[], prunedIds: string[]): 
   }
 }
 
+// Array.from 按 Unicode 码点切分，避免 slice 截断代理对（emoji 等）产生乱码。
 export function truncateText(text: string, max: number): string {
   if (typeof text !== 'string') return ''
   const runes = Array.from(text)
@@ -108,6 +114,7 @@ export function truncateText(text: string, max: number): string {
   return `${runes.slice(0, Math.max(0, max - 1)).join('')}…`
 }
 
+// 树节点预览：去掉代码围栏标记并折叠连续空白，只保留可读摘要。
 export function summarizeNodeContent(content: string, max = 90): string {
   if (typeof content !== 'string') return ''
   const collapsed = content
@@ -141,6 +148,7 @@ export function buildLineDiff(oldText: string, newText: string, maxRows = 2000):
   const oldLines = splitLines(oldText)
   const newLines = splitLines(newText)
 
+  // 先剥离公共前缀 / 后缀：LCS 只需处理中间差异段，大幅缩小 DP 矩阵规模
   let prefix = 0
   while (
     prefix < oldLines.length &&
@@ -169,6 +177,7 @@ export function buildLineDiff(oldText: string, newText: string, maxRows = 2000):
 
   const m = oldMid.length
   const n = newMid.length
+  // 差异段过大（>60 万格）时降级为「整段删 + 整段增」，避免 O(m·n) 时间 / 内存爆炸
   if (m * n > 600000) {
     for (let i = 0; i < m; i += 1) {
       rows.push({ type: 'del', text: oldMid[i], oldNo: prefix + i + 1, newNo: null })
@@ -177,6 +186,7 @@ export function buildLineDiff(oldText: string, newText: string, maxRows = 2000):
       rows.push({ type: 'add', text: newMid[j], oldNo: null, newNo: prefix + j + 1 })
     }
   } else if (m > 0 || n > 0) {
+    // Uint32Array 扁平数组模拟 (m+1)×(n+1) 的 DP 表，自底向上求 LCS 长度
     const width = n + 1
     const dp = new Uint32Array((m + 1) * width)
     for (let i = m - 1; i >= 0; i -= 1) {
@@ -191,6 +201,7 @@ export function buildLineDiff(oldText: string, newText: string, maxRows = 2000):
       }
     }
 
+    // 回溯：相等行记 same；否则比较 DP 值，平局优先输出删除行（del），保证结果确定
     let i = 0
     let j = 0
     while (i < m && j < n) {
@@ -242,6 +253,7 @@ export function splitNarrativeAndCode(content: string): ContentSegment[] {
   const segments: ContentSegment[] = []
   if (typeof content !== 'string' || content.length === 0) return segments
 
+  // (?:```|$) 兼容流式输出中尚未闭合的代码围栏；零长度匹配时 break 防止 exec 死循环
   const fencePattern = /```[^\n\r]*\r?\n([\s\S]*?)(?:```|$)/g
   let lastIndex = 0
   let match: RegExpExecArray | null

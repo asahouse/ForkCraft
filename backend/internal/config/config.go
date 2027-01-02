@@ -1,3 +1,12 @@
+// 模块职责：进程配置加载——go-api（Load）与 go-sandbox（LoadSandbox）从环境变量
+// 读取端口 / DB / Redis / JWT / 沙盒签名密钥等配置，并做生产环境安全校验。
+// 调用链路：cmd/api/main.go、cmd/sandbox/main.go → Load / LoadSandbox → os.Getenv。
+// 关键不变量 / 安全边界：
+//   - APP_ENV=production 时 JWT_SECRET 与沙盒签名密钥（SANDBOX_SIGNING_SECRET，
+//     兼容旧名 SANDBOX_SECRET）必须显式配置且不得使用开发兜底值，否则拒绝启动；
+//   - 沙盒签名密钥由 go-api（签发）与 go-sandbox（验签）共享，两进程必须一致；
+//   - 生产环境未配置 FrameAncestors 时回退 'none'（拒绝任何嵌入），而非放开；
+//   - 报错信息只含环境变量名，绝不回显密钥原文，可安全落日志。
 package config
 
 import (

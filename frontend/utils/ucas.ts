@@ -1,4 +1,16 @@
+// 模块职责：UCAS v1.0（ForkCraft 统一对话契约，JSON 字段 snake_case）的前端归一化与导入分析。
+// 渲染模式：SSR / SPA 通用（纯函数，仅依赖 TextEncoder 等标准 API）。
+// 关键数据流：异构导出（UCAS JSON / mapping 对话树 JSON / 通用 messages JSON / Markdown 对话 / 单文件 HTML）
+//   → 格式嗅探 → 归一化为 UCASDocument → 平台 / 类别推断 → 导入向导预览，用户确认后提交 Go 后端。
+// 安全边界：本模块只做结构校验与归一化，绝不执行用户 HTML/JS（渲染仅允许在跨域沙盒中进行）；
+//   redaction_stats 仅承载两类脱敏计数（secrets_masked 密钥类 / pii_masked 个人隐私类），真正的脱敏、
+//   公开前 PII 复扫与内容机审由 Go 服务端强制执行；新作品默认 private，可见性不在此处决定。
+// 章节地图：1 契约常量/类型 → 2 类型守卫/助手 → 3 文档归一化 → 4 Markdown 对话解析 → 5 mapping 对话树转换
+//   → 6 parseToUCAS 入口 → 7 导入分析类型/平台推断规则 → 8 文本提取/产物扫描 → 9 单文件 HTML 导入
+//   → 10 通用 JSON 兼容层 → 11 各格式分析器 → 12 综合入口与上下文覆写。
+// ==================== 1. 契约常量与类型定义 ====================
 export const UCAS_SCHEMA_VERSION = '1.0' as const
+// 容量上限与 Go 后端校验对齐：前端提前拒绝，避免白白上传并保证两端报错口径一致。
 export const MAX_UCAS_NODES = 100
 export const MAX_ARTIFACT_BYTES = 524288
 export const MAX_TITLE_RUNES = 200
@@ -72,8 +84,10 @@ export interface ParseToUCASOptions {
   category?: string
 }
 
+// ==================== 2. 类型守卫与通用助手 ====================
 const textEncoder = new TextEncoder()
 
+// 按 UTF-8 字节数而非 string.length 计量：中文占多字节，512KB 限制必须与后端同口径。
 function utf8ByteLength(value: string): number {
   return textEncoder.encode(value).length
 }
@@ -98,6 +112,7 @@ function isArtifactType(value: unknown): value is UCASArtifactType {
   return typeof value === 'string' && (VALID_ARTIFACT_TYPES as readonly string[]).includes(value)
 }
 
+// 按 Unicode 码点（Array.from）截断，避免切断代理对（emoji 等）产生乱码。
 function truncateRunes(value: string, max: number): string {
   const runes = Array.from(value)
   if (runes.length <= max) return value
@@ -109,6 +124,8 @@ function toNonNegativeInt(value: unknown): number {
   return Math.floor(value)
 }
 
+// ==================== 3. 标题 / 类别推导与 UCAS 文档归一化 ====================
+// 标题兜底：取首条 user 消息的首个非空行，剥掉 Markdown 标题标记后截断到 60 字。
 function deriveTitle(nodes: UCASNode[]): string {
   const source = nodes.find((node) => node.role === 'user') ?? nodes[0]
   if (!source) return '未命名对话'
@@ -121,6 +138,7 @@ function deriveTitle(nodes: UCASNode[]): string {
   return truncateRunes(cleaned, 60) || '未命名对话'
 }
 
+// 类别粗判（归一化路径）：出现 HTML/SVG/Mermaid 等可渲染产物即归 html_app，否则 doc_report。
 function detectCategory(nodes: UCASNode[]): UCASCategory {
   for (const node of nodes) {
     for (const artifact of node.artifacts) {
@@ -177,6 +195,8 @@ function normalizeNode(rawNode: unknown, index: number, seenClientIDs: Set<strin
     throw new Error(`第 ${index + 1} 个对话节点 content 不能为空。`)
   }
 
+  // client_id 缺失时自动生成 n{序号} 并跳过已占用值；重复 id 直接报错——
+  // parent_client_id 的树引用依赖唯一性，重复会使分支结构产生歧义。
   let clientID = typeof rawNode.client_id === 'string' ? rawNode.client_id.trim() : ''
   if (!clientID) {
     let n = index + 1
@@ -222,6 +242,8 @@ function normalizeNode(rawNode: unknown, index: number, seenClientIDs: Set<strin
   }
 }
 
+// 字段优先级：调用方显式指定 > 文档自声明 > 默认推导（manual / 自动类别 / 当前时间）。
+// redaction_confirmed 仅严格 === true 才透传，其余取值一律视为未确认脱敏。
 function normalizeUCASDocument(
   input: Record<string, unknown>,
   requestedPlatform?: UCASSourcePlatform,
@@ -291,6 +313,7 @@ function normalizeUCASDocument(
   }
 }
 
+// ==================== 4. Markdown 对话解析（角色头识别） ====================
 function mapRoleKeyword(keyword: string): UCASRole {
   switch (keyword.toLowerCase()) {
     case 'user':
@@ -304,6 +327,8 @@ function mapRoleKeyword(keyword: string): UCASRole {
   }
 }
 
+// 兼容异构导出的角色头形态：中英文角色名、**加粗**、全 / 半角冒号、「## 角色」标题；
+// 仅标题形态允许「角色名独占一行」，普通文本行必须带冒号，降低把正文误判为角色头的概率。
 function matchRoleHeader(line: string): { role: UCASRole; rest: string } | null {
   const trimmed = line.trim()
   if (!trimmed) return null
@@ -343,6 +368,8 @@ function trimBlankLines(lines: string[]): string {
   return lines.slice(start, end).join('\n')
 }
 
+// 按角色头把多轮对话切块，压平为线性 main 链（parent 指向上一节点）；
+// 解析产物一律 redaction_confirmed=false，要求用户先走脱敏确认再提交。
 function parseMarkdownDialogue(
   input: string,
   requestedPlatform?: UCASSourcePlatform,
@@ -406,6 +433,7 @@ function parseMarkdownDialogue(
   }
 }
 
+// ==================== 5. conversations.json（mapping 对话树）转换 ====================
 interface ChatGPTMappingNode {
   id?: unknown
   parent?: unknown
@@ -413,6 +441,7 @@ interface ChatGPTMappingNode {
   message?: unknown
 }
 
+// 以 mapping 字段识别官方导出；支持单会话对象、会话数组、{conversations:[…]} 三种包装。
 function isChatGPTConversation(value: unknown): value is Record<string, unknown> {
   return isRecord(value) && isRecord(value.mapping)
 }
@@ -451,6 +480,7 @@ function mapChatGPTRole(role: unknown): UCASRole | null {
   }
 }
 
+// content 兼容 string / {parts:[…]} / {content_type:'code',text} / {text} 等历史结构。
 function extractChatGPTContent(content: unknown): string {
   if (typeof content === 'string') return content
   if (!isRecord(content)) return ''
@@ -472,6 +502,9 @@ function extractChatGPTContent(content: unknown): string {
   return ''
 }
 
+// mapping 是含「编辑 / 重新生成」分支的对话树，这里按 DFS 压平为节点序列：
+// children 优先，缺失时用 parent 反向推导子列表；visited 防环；
+// is_visually_hidden_from_conversation 的系统隐藏消息不导入。
 function convertChatGPTMapping(conversation: Record<string, unknown>): UCASNode[] {
   const mapping = conversation.mapping as Record<string, unknown>
   const entries = Object.entries(mapping).filter((entry): entry is [string, ChatGPTMappingNode] =>
@@ -546,6 +579,7 @@ function convertChatGPTMapping(conversation: Record<string, unknown>): UCASNode[
     }
   }
 
+  // 主遍历后再兜底扫一遍孤儿节点，保证父引用断裂的消息不被静默丢弃
   for (const root of roots) traverse(root, null)
   for (const [id] of entries) {
     if (!visited.has(id)) traverse(id, null)
@@ -553,6 +587,8 @@ function convertChatGPTMapping(conversation: Record<string, unknown>): UCASNode[
   return nodes
 }
 
+// 导出文件可能含多个会话：取节点数最多且不超过 1–100 限制的一个；
+// 全部超限时用最大节点数报错，提示用户先精简对话。
 function convertChatGPTExport(
   parsed: unknown,
   requestedPlatform?: UCASSourcePlatform,
@@ -602,6 +638,7 @@ function convertChatGPTExport(
   }
 }
 
+// ==================== 6. parseToUCAS 统一解析入口 ====================
 export function parseToUCAS(raw: string, opts: ParseToUCASOptions = {}): UCASDocument {
   const input = (raw ?? '').trim()
   if (!input) {
@@ -613,6 +650,8 @@ export function parseToUCAS(raw: string, opts: ParseToUCASOptions = {}): UCASDoc
   const requestedPlatform = isSourcePlatform(opts.sourcePlatform) ? opts.sourcePlatform : undefined
   const requestedCategory = isCategory(opts.category) ? opts.category : undefined
 
+  // 嗅探顺序：UCAS 标准包（有 schema_version/nodes 且无 mapping）→ mapping 树导出 → Markdown 对话；
+  // 排除 mapping 键可防止携带多余字段的 JSON 被误判为 mapping 对话树。
   if (input.startsWith('{') || input.startsWith('[')) {
     let parsed: unknown
     try {
@@ -641,6 +680,7 @@ export function parseToUCAS(raw: string, opts: ParseToUCASOptions = {}): UCASDoc
   return parseMarkdownDialogue(input, requestedPlatform, requestedCategory)
 }
 
+// ==================== 7. 导入分析：类型与平台推断规则 ====================
 export type ImportDetectedFormat =
   | 'ucas_json'
   | 'chatgpt_json'
@@ -693,6 +733,8 @@ interface PlatformKeywordRule {
   pattern: RegExp
 }
 
+// 规则顺序即匹配优先级（命中即返回）：辨识度高的品牌词在前，
+// 宽泛的通用模型词放最后，避免通用词抢先命中而误判平台归属。
 const PLATFORM_KEYWORD_RULES: PlatformKeywordRule[] = [
   { platform: 'qoder', pattern: /\bqoder\b|qoderwork/i },
   { platform: 'trae', pattern: /\btrae\b|trae\.cn|trae\.ai/i },
@@ -727,6 +769,7 @@ function inferPlatformFromText(text: string): Exclude<UCASSourcePlatform, 'manua
   return null
 }
 
+// 兼容 Windows 反斜杠路径：取最后一段再拆扩展名，扩展名统一小写。
 function splitFileName(fileName?: string): { extension: string; baseName: string } {
   const raw = (fileName ?? '').trim()
   if (!raw) return { extension: '', baseName: '' }
@@ -738,6 +781,8 @@ function splitFileName(fileName?: string): { extension: string; baseName: string
   return { extension: '', baseName: leaf.trim() }
 }
 
+// ==================== 8. 文本提取、产物扫描与类别 / 平台推断 ====================
+// 仅还原常见实体用于 <title> 纯文本展示，不是通用 HTML 解码器（不处理数字实体）。
 function decodeBasicHtmlEntities(value: string): string {
   return value
     .replace(/&nbsp;/gi, ' ')
@@ -754,6 +799,8 @@ function extractHtmlTitle(content: string): string {
   return decodeBasicHtmlEntities(match[1].replace(/\s+/g, ' ').trim()).trim()
 }
 
+// 有些平台导出的 .html 实为对话记录：user/assistant 角色头同时出现（或角色头 ≥2 个）时，
+// 按对话处理而非单文件网页产物。
 function hasDialogueMarkers(content: string): boolean {
   let userCount = 0
   let assistantCount = 0
@@ -777,6 +824,7 @@ function deriveCodeBlockTitle(type: UCASArtifactType, code: string, index: numbe
   return `代码块 ${index}`
 }
 
+// 产物摘要扫描两处来源：节点自带 artifacts + 正文中的 html/svg/mermaid 代码围栏，供导入预览列表。
 function scanDetectedArtifacts(nodes: UCASNode[]): DetectedArtifactSummary[] {
   const summaries: DetectedArtifactSummary[] = []
   nodes.forEach((node, nodeIndex) => {
@@ -809,6 +857,8 @@ function countMarkdownImages(content: string): number {
   return matches ? matches.length : 0
 }
 
+// 类别精判（分析路径，附带理由文案）：html_app 优先级最高；
+// image_gallery 需图片产物，或 ≥2 张 Markdown 图片且正文总长 ≤2000 字（短文本多图 ≈ 画廊）。
 function determineCategory(
   nodes: UCASNode[],
   artifacts: DetectedArtifactSummary[]
@@ -849,6 +899,7 @@ function determineCategory(
   }
 }
 
+// 单文件 HTML 的平台线索只取文件名 + HTML 注释（生成器水印的惯用位置），不扫正文避免误命中。
 function inferPlatformForHtml(html: string, baseName: string): PlatformInference {
   const comments = html.match(/<!--[\s\S]*?-->/g) ?? []
   const platform = inferPlatformFromText(`${baseName}\n${comments.join('\n')}`)
@@ -866,6 +917,7 @@ function inferPlatformForHtml(html: string, baseName: string): PlatformInference
   }
 }
 
+// Markdown 只看头部 1000 字 + 文件名：平台署名通常在文头，全文扫描会把正文提及的平台名误判为来源。
 function inferPlatformForMarkdown(content: string, baseName: string): PlatformInference {
   const head = content.slice(0, 1000)
   const platform = inferPlatformFromText(`${baseName}\n${head}`)
@@ -910,6 +962,8 @@ function extractMarkdownDocTitle(content: string, baseName: string): string {
   return '未命名文稿'
 }
 
+// ==================== 9. 单文件 HTML 导入分析 ====================
+// 整个 HTML 打包为单个 assistant 节点的 html 产物（512KB 上限），渲染仅允许在跨域沙盒中进行。
 function analyzeHtmlFile(trimmed: string, baseName: string): ImportAnalysisResult {
   const extractedTitle = extractHtmlTitle(trimmed)
   const title = truncateRunes(
@@ -962,6 +1016,8 @@ function analyzeHtmlFile(trimmed: string, baseName: string): ImportAnalysisResul
   }
 }
 
+// ==================== 10. 通用 JSON 对话导出兼容层 ====================
+// 通用消息的最小特征：角色字段（role/sender/author）+ 内容字段（content/text/message/parts）。
 function isGenericMessageRecord(value: unknown): value is Record<string, unknown> {
   if (!isRecord(value)) return false
   const hasRoleKey = 'role' in value || 'sender' in value || 'author' in value
@@ -970,6 +1026,7 @@ function isGenericMessageRecord(value: unknown): value is Record<string, unknown
   return hasRoleKey && hasContentKey
 }
 
+// 角色别名归一化：human/ai/bot/model 及中文「用户/助手/提问/回答」等映射到 UCAS 三角色。
 function normalizeGenericRole(value: unknown): UCASRole | null {
   if (typeof value !== 'string') return null
   const key = value.trim().toLowerCase()
@@ -1044,6 +1101,8 @@ function extractGenericModelName(message: Record<string, unknown>): string | nul
   return null
 }
 
+// 递归查找 messages / chat_messages 数组，深度上限 3 层，防止异常嵌套导致深递归；
+// 优先取完整消息数组，找不到才退回会话包装层或单条消息。
 function extractMessageArraysFromRecord(
   record: Record<string, unknown>,
   depth: number
@@ -1096,6 +1155,7 @@ function extractMessageArrays(value: unknown): Record<string, unknown>[][] {
   return []
 }
 
+// 通用消息同样压平为线性 main 链；角色未识别或内容为空的消息直接跳过。
 function convertGenericMessages(messages: Record<string, unknown>[]): UCASNode[] {
   const nodes: UCASNode[] = []
   for (const message of messages) {
@@ -1149,6 +1209,7 @@ function extractGenericTitleCandidate(parsed: unknown): string {
   return ''
 }
 
+// 收集 platform/model/provider 等元数据字段作为平台推断线索（不含正文，减少误命中噪声）。
 function collectGenericPlatformHints(
   parsed: unknown,
   messages: Record<string, unknown>[]
@@ -1184,6 +1245,7 @@ function collectGenericPlatformHints(
   return texts
 }
 
+// ==================== 11. 各格式分析器（UCAS / 通用 JSON） ====================
 function analyzeUcasJson(parsed: Record<string, unknown>): ImportAnalysisResult {
   const rawPlatform = parsed.source_platform
   let detectedPlatform: UCASSourcePlatform | null = null
@@ -1191,6 +1253,7 @@ function analyzeUcasJson(parsed: Record<string, unknown>): ImportAnalysisResult 
   let platformReason = ''
   let platformForDoc: UCASSourcePlatform | undefined
 
+  // 'manual' 不算显式声明：它是缺省兜底值，仍需尝试从 model_name 推断真实平台
   if (isSourcePlatform(rawPlatform) && rawPlatform !== 'manual') {
     detectedPlatform = rawPlatform
     platformConfidence = 'explicit'
@@ -1241,6 +1304,7 @@ function analyzeUcasJson(parsed: Record<string, unknown>): ImportAnalysisResult 
   }
 }
 
+// 多个候选消息数组时取节点数最多且未超限的一个，策略与 mapping 树导出转换保持一致。
 function analyzeGenericJson(parsed: unknown): ImportAnalysisResult {
   const candidates = extractMessageArrays(parsed)
   let best: { messages: Record<string, unknown>[]; nodes: UCASNode[] } | null = null
@@ -1310,6 +1374,7 @@ function analyzeGenericJson(parsed: unknown): ImportAnalysisResult {
   }
 }
 
+// ==================== 12. analyzeImportFile 综合入口与上下文覆写 ====================
 function analyzeImportContent(input: AnalyzeImportInput): ImportAnalysisResult {
   const trimmed = (input.content ?? '').trim()
   if (!trimmed) {
@@ -1370,6 +1435,7 @@ function analyzeImportContent(input: AnalyzeImportInput): ImportAnalysisResult {
     throw new Error('JSON 解析失败：请检查内容是否为合法的 JSON 文件。')
   }
 
+  // 非 JSON 路由：HTML 文件 → Markdown 多轮对话 → 单篇文稿兜底
   const isHtmlFile =
     extension === 'html' ||
     extension === 'htm' ||
@@ -1409,6 +1475,8 @@ function analyzeImportContent(input: AnalyzeImportInput): ImportAnalysisResult {
     }
   }
 
+  // 仅当失败原因是「未识别到对话轮次」才降级为单篇文稿；其余错误原样抛出。
+  // 注意：此处按 parseMarkdownDialogue 的错误文案匹配，修改该文案必须同步这里。
   const dialogueErrorMessage = dialogueError instanceof Error ? dialogueError.message : ''
   if (!dialogueErrorMessage.includes('未识别到有效的对话轮次')) {
     if (dialogueError instanceof Error) throw dialogueError
@@ -1456,6 +1524,7 @@ function analyzeImportContent(input: AnalyzeImportInput): ImportAnalysisResult {
   }
 }
 
+// 判断内容是否自带显式标题（HTML <title> / JSON title 字段），用于决定是否接受外部 titleHint。
 function hasExplicitParsedTitle(input: AnalyzeImportInput, result: ImportAnalysisResult): boolean {
   const content = input.content ?? ''
   if (result.detectedFormat === 'html_file') {
@@ -1471,6 +1540,8 @@ function hasExplicitParsedTitle(input: AnalyzeImportInput, result: ImportAnalysi
   return false
 }
 
+// 外部上下文覆写：分享链接域名 hint 视为 explicit，可覆盖内容推断结果，
+// 但不覆盖内容自身显式声明且与之冲突的平台；titleHint 仅在内容无显式标题时启用。
 function applyImportInputContext(
   result: ImportAnalysisResult,
   input: AnalyzeImportInput

@@ -1,6 +1,12 @@
 <script setup lang="ts">
+// 模块职责：公开展示区的项目卡片，统一呈现作品封面/类型徽章/摘要/模型成本/复刻数，整卡链接到作品详情页。
+// 渲染模式：用于 SSR 公开流量页（/ 与 /explore/**）；脚本只含纯 computed，不访问 window/document，服务端渲染安全。
+// 关键数据流：props.item（ShowcaseProjectItem）与 hideAuthor 输入；无 emits；
+//   整卡点击由标题链接的 ::after 拉伸覆盖实现（stretched link），作者署名是独立的 /u/{author_id} 链接，
+//   避免 <a> 嵌套 <a> 的非法 HTML 结构。
 import { formatModelDisplayName } from '~/utils/models'
 
+// 卡片数据形状：字段与后端 UCAS v1.0 契约保持 snake_case；大多数字段可选，缺失时下方 computed 逐一兜底。
 export interface ShowcaseProjectItem {
   id?: string
   slug: string
@@ -20,6 +26,7 @@ export interface ShowcaseProjectItem {
   excerpt?: string
   models?: string[]
   author_name?: string
+  author_id?: string
 }
 
 const props = withDefaults(
@@ -32,8 +39,10 @@ const props = withDefaults(
   }
 )
 
+// 封面 URL 去除空白后判空：空串/纯空格视为无封面，模板转而渲染按类型定制的编辑质感预览区。
 const hasCover = computed(() => Boolean(props.item.cover_image_url && props.item.cover_image_url.trim()))
 
+// 三种产物类型各绑定一套徽章配色与无封面预览区样式类；未知类型统一兜底为研报文档，保证卡片永远可渲染。
 const categoryMeta = computed(() => {
   if (props.item.category === 'html_app') {
     return {
@@ -59,6 +68,9 @@ const categoryMeta = computed(() => {
   }
 })
 
+// 摘要清洗：优先用人工 summary，缺失才回退到对话摘录 excerpt。
+// 正则意图：剥掉中文祈使句前缀（如「请帮我写一个」「给我生成一份」），让卡片展示作品本身而非提示词口吻；
+// 只匹配句首一次、各词组均可选，清洗后若为空则回退原文，避免把整句都是前缀的摘要清成空白。
 const cleanExcerpt = computed(() => {
   const summary = (props.item.summary || '').trim()
   const raw = summary || (props.item.excerpt || '').trim()
@@ -68,17 +80,22 @@ const cleanExcerpt = computed(() => {
     .trim() || raw
 })
 
+// 只展示前 3 个标签，控制卡片高度一致，避免长标签列表撑破网格。
 const visibleTags = computed(() => (props.item.tags || []).slice(0, 3))
 
+// 主模型优先取 primary_model，缺失回退到 models 列表首个；展示名统一走 formatModelDisplayName 映射。
 const primaryModel = computed(() => props.item.primary_model || props.item.models?.[0] || '')
 const primaryModelLabel = computed(() => (primaryModel.value ? formatModelDisplayName(primaryModel.value) : ''))
 
+// 成本展示门槛：null/undefined/非有限数/非正数一律归为 null（徽章隐藏金额），前端不伪造或臆测费用。
 const primaryCost = computed<number | null>(() => {
   if (props.item.primary_cost_cny === null || props.item.primary_cost_cny === undefined) return null
   const num = Number(props.item.primary_cost_cny)
   return Number.isFinite(num) && num > 0 ? num : null
 })
 
+// 作者展示策略：hideAuthor 供个人中心等「已知是我」的场景隐藏署名；
+// 占位名「社区创作者」视同匿名不展示，此时模板回退显示主模型名，保证底部信息区不留空。
 const displayAuthor = computed(() => {
   if (props.hideAuthor) return ''
   const name = (props.item.author_name || '').trim()
@@ -90,9 +107,8 @@ const forkCount = computed(() => Number(props.item.fork_count || 0))
 </script>
 
 <template>
-  <NuxtLink
-    :to="`/p/${item.slug}`"
-    class="fc-project-card group flex flex-col overflow-hidden rounded-[8px] border border-black/[0.07] bg-white transition-all duration-200 hover:-translate-y-0.5 hover:border-black/[0.14]"
+  <article
+    class="fc-project-card group relative flex flex-col overflow-hidden rounded-[8px] border border-black/[0.07] bg-white transition-all duration-200 hover:-translate-y-0.5 hover:border-black/[0.14]"
   >
     <!-- 有封面图 -->
     <div v-if="hasCover" class="relative aspect-[16/10] overflow-hidden bg-[#EFECE6] ring-1 ring-inset ring-black/[0.05]">
@@ -187,7 +203,7 @@ const forkCount = computed(() => Number(props.item.fork_count || 0))
     <!-- 卡片主体 -->
     <div class="flex flex-1 flex-col gap-2 px-4 pb-3.5 pt-3.5">
       <h2 class="line-clamp-2 text-[15px] font-bold leading-[1.38] tracking-[-0.01em] text-[#18181B] transition-colors group-hover:text-[#E5484D]">
-        {{ item.title }}
+        <NuxtLink :to="`/p/${item.slug}`" class="fc-card-link">{{ item.title }}</NuxtLink>
       </h2>
 
       <p v-if="hasCover && cleanExcerpt" class="line-clamp-2 text-xs leading-relaxed text-[#52525B]">
@@ -207,7 +223,12 @@ const forkCount = computed(() => Number(props.item.fork_count || 0))
       <div class="mt-auto flex items-center justify-between gap-2 border-t border-black/[0.05] pt-2.5 text-xs text-[#8A8A93]">
         <div class="flex min-w-0 items-center gap-2">
           <ModelCostBadge v-if="primaryModel" :model-name="primaryModel" :cost="primaryCost" />
-          <span v-if="displayAuthor" class="truncate text-[11.5px] text-[#71717A]">{{ displayAuthor }}</span>
+          <NuxtLink
+            v-if="displayAuthor && item.author_id"
+            :to="`/u/${item.author_id}`"
+            class="relative z-10 truncate text-[11.5px] text-[#71717A] transition-colors hover:text-[#E5484D] hover:underline"
+          >{{ displayAuthor }}</NuxtLink>
+          <span v-else-if="displayAuthor" class="truncate text-[11.5px] text-[#71717A]">{{ displayAuthor }}</span>
           <span v-else-if="primaryModelLabel" class="truncate text-[11.5px] font-medium text-[#71717A]">{{ primaryModelLabel }}</span>
         </div>
 
@@ -229,7 +250,7 @@ const forkCount = computed(() => Number(props.item.fork_count || 0))
         </span>
       </div>
     </div>
-  </NuxtLink>
+  </article>
 </template>
 
 <style scoped>
@@ -239,6 +260,13 @@ const forkCount = computed(() => Number(props.item.fork_count || 0))
 
 .fc-project-card:hover {
   box-shadow: var(--shadow-card-hover);
+}
+
+/* 整卡可点：标题链接的伪元素拉伸覆盖整张卡片；作者链接以 z-10 叠在其上保持独立可点。 */
+.fc-card-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
 }
 
 .fc-preview-canvas {

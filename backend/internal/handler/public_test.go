@@ -3,6 +3,8 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -479,5 +481,225 @@ func TestPublicProjectExposesOwnerFieldsWithoutEmail(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), `"email"`) {
 		t.Errorf("response body must not contain email key: %s", rec.Body.String())
+	}
+}
+
+type fakeViewCountStore struct {
+	*fakePublicStore
+	incrementedIDs []string
+	incrementErr   error
+}
+
+func (f *fakeViewCountStore) IncrementProjectViews(_ context.Context, projectID string) error {
+	if f.incrementErr != nil {
+		return f.incrementErr
+	}
+	f.incrementedIDs = append(f.incrementedIDs, projectID)
+	return nil
+}
+
+func viewTestRequest(ip string) *http.Request {
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/public/projects/demo-work", nil)
+	if ip != "" {
+		req.Header.Set("X-Real-IP", ip)
+	}
+	return req
+}
+
+func TestShouldCountViewDeduplicatesWithinFiveMinutes(t *testing.T) {
+	h := NewPublicHandlerWithStore(&fakePublicStore{}, publicTestConfig())
+	now := time.Now()
+	h.nowFunc = func() time.Time { return now }
+	req := viewTestRequest("203.0.113.7")
+
+	if !h.shouldCountView("proj-1", req) {
+		t.Fatal("first view must count")
+	}
+	if h.shouldCountView("proj-1", req) {
+		t.Fatal("same (project, IP) within 5 minutes must be deduplicated")
+	}
+	if !h.shouldCountView("proj-2", req) {
+		t.Fatal("same IP on a different project must count")
+	}
+
+	now = now.Add(4*time.Minute + 59*time.Second)
+	if h.shouldCountView("proj-1", req) {
+		t.Fatal("view at 4m59s must still be deduplicated")
+	}
+	now = now.Add(2 * time.Second)
+	if !h.shouldCountView("proj-1", req) {
+		t.Fatal("view after 5 minutes must count again")
+	}
+}
+
+func TestShouldCountViewDifferentIPsBothCount(t *testing.T) {
+	h := NewPublicHandlerWithStore(&fakePublicStore{}, publicTestConfig())
+	if !h.shouldCountView("proj-1", viewTestRequest("203.0.113.1")) {
+		t.Fatal("first IP must count")
+	}
+	if !h.shouldCountView("proj-1", viewTestRequest("203.0.113.2")) {
+		t.Fatal("second IP must count")
+	}
+	if h.shouldCountView("proj-1", viewTestRequest("203.0.113.1")) {
+		t.Fatal("repeat of first IP must be deduplicated")
+	}
+}
+
+func TestShouldCountViewIPSourceFallbacks(t *testing.T) {
+	h := NewPublicHandlerWithStore(&fakePublicStore{}, publicTestConfig())
+
+	xff := viewTestRequest("")
+	xff.Header.Set("X-Forwarded-For", "198.51.100.9, 10.0.0.1")
+	if !h.shouldCountView("proj-1", xff) {
+		t.Fatal("X-Forwarded-For first hop must count")
+	}
+	if h.shouldCountView("proj-1", xff) {
+		t.Fatal("same X-Forwarded-For client must be deduplicated")
+	}
+
+	realIP := viewTestRequest("198.51.100.9")
+	if h.shouldCountView("proj-1", realIP) {
+		t.Fatal("X-Real-IP must share the dedup key with the same X-Forwarded-For client")
+	}
+
+	remote := httptest.NewRequest(http.MethodGet, "/api/v1/public/projects/demo-work", nil)
+	remote.RemoteAddr = "192.0.2.55:4711"
+	if !h.shouldCountView("proj-1", remote) {
+		t.Fatal("RemoteAddr fallback must count")
+	}
+	if h.shouldCountView("proj-1", remote) {
+		t.Fatal("same RemoteAddr host must be deduplicated regardless of port")
+	}
+}
+
+func TestShouldCountViewTruncatesIPTo64Bytes(t *testing.T) {
+	h := NewPublicHandlerWithStore(&fakePublicStore{}, publicTestConfig())
+	prefix := strings.Repeat("a", 64)
+	if !h.shouldCountView("proj-1", viewTestRequest(prefix+"1")) {
+		t.Fatal("first long IP must count")
+	}
+	if h.shouldCountView("proj-1", viewTestRequest(prefix+"2")) {
+		t.Fatal("IPs sharing the first 64 bytes must collide after truncation")
+	}
+	if !h.shouldCountView("proj-1", viewTestRequest(strings.Repeat("b", 64)+"1")) {
+		t.Fatal("IP differing within the first 64 bytes must count")
+	}
+	for key := range h.viewSeen {
+		if len(key) > len("proj-1|")+64 {
+			t.Fatalf("dedup key %q exceeds 64-byte IP cap", key)
+		}
+	}
+}
+
+func TestShouldCountViewHardCapUnderFlood(t *testing.T) {
+	h := NewPublicHandlerWithStore(&fakePublicStore{}, publicTestConfig())
+	now := time.Now()
+	h.nowFunc = func() time.Time { return now }
+
+	for i := 0; i < 8192; i++ {
+		h.viewSeen[fmt.Sprintf("flood-%d", i)] = now
+	}
+	if h.shouldCountView("proj-1", viewTestRequest("203.0.113.99")) {
+		t.Fatal("fresh IP beyond the 8192 hard cap must be rejected")
+	}
+	if len(h.viewSeen) != 8192 {
+		t.Fatalf("map size = %d, want capped at 8192", len(h.viewSeen))
+	}
+}
+
+func TestShouldCountViewSweepsExpiredEntriesAtCapacity(t *testing.T) {
+	h := NewPublicHandlerWithStore(&fakePublicStore{}, publicTestConfig())
+	now := time.Now()
+	h.nowFunc = func() time.Time { return now }
+
+	stale := now.Add(-10 * time.Minute)
+	for i := 0; i < 8192; i++ {
+		h.viewSeen[fmt.Sprintf("stale-%d", i)] = stale
+	}
+	if !h.shouldCountView("proj-1", viewTestRequest("203.0.113.99")) {
+		t.Fatal("expired entries must be swept so a fresh view counts")
+	}
+	if len(h.viewSeen) != 1 {
+		t.Fatalf("map size = %d, want 1 after sweep", len(h.viewSeen))
+	}
+}
+
+func TestProjectDetailIncrementsPublicViewCountOnce(t *testing.T) {
+	store := &fakeViewCountStore{fakePublicStore: &fakePublicStore{detailResult: sampleDetail(repo.VisibilityPublic)}}
+	h := NewPublicHandlerWithStore(store, publicTestConfig())
+
+	rec := httptest.NewRecorder()
+	h.ProjectDetail(rec, newDetailRequest("demo-work"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	data := decodePublicDetail(t, rec)
+	if data["view_count"] != float64(11) {
+		t.Errorf("view_count = %v, want 11 after one increment", data["view_count"])
+	}
+	if len(store.incrementedIDs) != 1 || store.incrementedIDs[0] != store.detailResult.ID {
+		t.Fatalf("incrementedIDs = %v, want one call for %s", store.incrementedIDs, store.detailResult.ID)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ProjectDetail(rec, newDetailRequest("demo-work"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("second status = %d, want 200", rec.Code)
+	}
+	data = decodePublicDetail(t, rec)
+	if data["view_count"] != float64(11) {
+		t.Errorf("view_count = %v, want 11 (deduplicated repeat visit)", data["view_count"])
+	}
+	if len(store.incrementedIDs) != 1 {
+		t.Fatalf("incrementedIDs = %v, want still one call after repeat visit", store.incrementedIDs)
+	}
+}
+
+func TestProjectDetailDoesNotIncrementPrivateOrUnlistedViews(t *testing.T) {
+	store := &fakeViewCountStore{fakePublicStore: &fakePublicStore{detailResult: sampleDetail(repo.VisibilityPrivate)}}
+	h := NewPublicHandlerWithStore(store, publicTestConfig())
+	req := newDetailRequest("demo-work")
+	addAuthCookie(req, publicTestOwnerID)
+	rec := httptest.NewRecorder()
+	h.ProjectDetail(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("owner status = %d, want 200", rec.Code)
+	}
+	data := decodePublicDetail(t, rec)
+	if data["view_count"] != float64(10) {
+		t.Errorf("private view_count = %v, want unchanged 10", data["view_count"])
+	}
+	if len(store.incrementedIDs) != 0 {
+		t.Fatalf("private project must not increment views, got %v", store.incrementedIDs)
+	}
+
+	store = &fakeViewCountStore{fakePublicStore: &fakePublicStore{detailResult: sampleDetail(repo.VisibilityUnlisted)}}
+	h = NewPublicHandlerWithStore(store, publicTestConfig())
+	rec = httptest.NewRecorder()
+	h.ProjectDetail(rec, newDetailRequest("demo-work"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unlisted status = %d, want 200", rec.Code)
+	}
+	if len(store.incrementedIDs) != 0 {
+		t.Fatalf("unlisted project must not increment views, got %v", store.incrementedIDs)
+	}
+}
+
+func TestProjectDetailIncrementErrorKeepsOriginalCount(t *testing.T) {
+	store := &fakeViewCountStore{
+		fakePublicStore: &fakePublicStore{detailResult: sampleDetail(repo.VisibilityPublic)},
+		incrementErr:    errors.New("db down"),
+	}
+	h := NewPublicHandlerWithStore(store, publicTestConfig())
+	rec := httptest.NewRecorder()
+	h.ProjectDetail(rec, newDetailRequest("demo-work"))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 despite increment failure", rec.Code)
+	}
+	data := decodePublicDetail(t, rec)
+	if data["view_count"] != float64(10) {
+		t.Errorf("view_count = %v, want unchanged 10 on increment error", data["view_count"])
 	}
 }

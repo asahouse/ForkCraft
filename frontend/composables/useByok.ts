@@ -1,6 +1,11 @@
 // BYOK（用户自备模型密钥）本地配置工具。
 // 安全铁律：Key 仅存于当前浏览器 localStorage，绝不写入日志/控制台/错误消息，仅通过请求头瞬态发送给后端。
+// 模块职责：BYOK 预置供应商、配置校验与 localStorage 读写、X-BYOK-Config 请求头的 Base64 编解码（纯工具函数，无 Vue 响应式状态）。
+// 渲染模式：通用代码，但存储访问仅在浏览器可用；SSR 下 getStorage 返回 null，调用方拿到空配置而非崩溃。
+// 关键数据流：设置页 save → localStorage → 回放前 load → buildByokHeader(slotMap) 生成瞬态请求头 → Go 转发上游后即丢弃（不落库、不打日志）。
+// 安全边界：Key 永不出现在 URL/query、日志或错误文案；界面展示一律 maskApiKey 只留末 4 位；请求头值经 Base64 编码规避非 ASCII 与头注入。
 
+// ==================== 1. 存储键与预置供应商 ====================
 export const BYOK_STORAGE_KEY = 'forkcraft_byok_v1'
 
 export type ByokPresetId = 'siliconflow' | 'aliyun_bailian' | 'volcengine' | 'deepseek' | 'custom'
@@ -68,6 +73,8 @@ export interface ByokSaveResult {
   error?: string
 }
 
+// ==================== 2. 输入校验（URL / Key / 模型名） ====================
+// 长度上限与控制字符拒绝是为了防请求头注入（CRLF）与超长载荷；slot_id 白名单与后端约定保持一致。
 const CONTROL_CHARS = /[\u0000-\u001F\u007F]/
 const ANY_WHITESPACE = /\s/
 const SLOT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
@@ -130,6 +137,7 @@ export function validateBaseUrl(raw: unknown): BaseUrlValidation {
     return fail('仅支持以 https:// 开头的 API 地址（本地调试可使用 localhost）')
   }
 
+  // 去掉路径尾部斜杠并整体重建 URL，保证后端拿到统一形态的 base_url，拼接上游路径时不会出现双斜杠。
   const normalizedPath = parsed.pathname.replace(/\/+$/, '')
   const normalized = `${parsed.protocol}//${parsed.host}${normalizedPath}${parsed.search}`
   return { ok: true, normalized, error: '' }
@@ -164,6 +172,8 @@ export function getByokPreset(id: string): ByokPreset | undefined {
   return BYOK_PRESETS.find((preset) => preset.id === id)
 }
 
+// ==================== 3. localStorage 读写 ====================
+// 双层回退加 try/catch：隐私模式或禁用存储的浏览器访问 window.localStorage 会直接抛异常，必须静默降级为“无法本地保存”。
 function getStorage(): Storage | null {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
@@ -181,6 +191,7 @@ function getStorage(): Storage | null {
   return null
 }
 
+// 读取时全量重新校验：localStorage 可能被手工篡改或残留旧版本格式，任一字段非法即整体视为未配置，绝不带脏数据发请求。
 export function loadByokConfig(): ByokConfig | null {
   const storage = getStorage()
   if (!storage) return null
@@ -261,6 +272,8 @@ export function clearByokConfig(): boolean {
   }
 }
 
+// ==================== 4. 请求头 Base64 编解码与掩码展示 ====================
+// btoa 只接受 Latin1 字符：先用 TextEncoder 转 UTF-8 字节流，再分块转 binary 字符串，避免一次性展开大数组导致调用栈溢出。
 export function encodeBase64Utf8(value: string): string {
   const bytes = new TextEncoder().encode(value)
   let binary = ''
@@ -299,6 +312,7 @@ export function buildByokHeader(slotMap: Record<string, ByokSlotCredential> | nu
 
   const clean: Record<string, ByokSlotCredential> = {}
   let count = 0
+  // 非法条目静默丢弃而非整体报错：单个槽位配置坏了不应阻塞其他槽位的 BYOK 回放。
   for (const [slotId, credential] of Object.entries(slotMap)) {
     if (!SLOT_ID_PATTERN.test(slotId)) continue
     if (!isRecord(credential)) continue
@@ -317,6 +331,7 @@ export function buildByokHeader(slotMap: Record<string, ByokSlotCredential> | nu
   }
 }
 
+// 解码侧同样走全套白名单校验：防御被篡改的头内容回显或测试构造的脏数据，与编码侧对称。
 export function decodeByokHeader(header: string): Record<string, ByokSlotCredential> | null {
   const text = decodeBase64Utf8(header)
   if (text === null) return null

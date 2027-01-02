@@ -1,4 +1,11 @@
 <script setup lang="ts">
+// 模块职责：创作者公开主页（/u/:id）——展示昵称、加入时间、公开作品数/浏览/被复刻 KPI 与公开作品卡片网格。
+// 渲染模式：SSR（nuxt.config.ts routeRules '/u/**' ssr:true）——公开流量页需要 SEO 与首屏直出，
+//   因此数据获取必须同构：服务端走 Docker 内网直连 Go，客户端走同域 /api。
+// 关键数据流：useAsyncData 以 creatorId 为 key 拉取 /v1/public/creators/:id（watch creatorId 支持参数变化自动重取），
+//   统一响应信封 code===0 才认定 profile 有效；派生出 加载骨架 / isLoadError（可重试）/ notFound（404）/ 正常展示 四态。
+// 安全边界：只读公开接口，不带用户凭证；creatorId 经 encodeURIComponent 防路径注入；模板全部文本插值，无原始 HTML 注入。
+// ==================== 1. 类型定义 ====================
 interface CreatorProjectItem {
   id: string
   slug: string
@@ -36,44 +43,56 @@ interface ApiEnvelope<T> {
   data?: T
 }
 
+// ==================== 2. 同构数据获取 ====================
 const route = useRoute()
 const config = useRuntimeConfig()
 const requestEvent = useRequestEvent()
 
 const creatorId = computed(() => String(route.params.id || '').trim())
 
+// import.meta.server 是构建期常量，服务端/客户端 bundle 各自替换为 true/false：
+// 服务端走 internalApiBase 内网直连 go-api:8080（该地址不含 /api 前缀，需补上），
+// 客户端走 public.apiBase（同域 /api 由 Nginx 直转 Go）；去尾斜杠防双斜杠，encodeURIComponent 防 id 注入路径。
 function buildCreatorUrl(): string {
   const base = String(import.meta.server ? config.internalApiBase : config.public.apiBase || '/api').replace(/\/+$/, '')
   const prefix = import.meta.server ? `${base}/api/v1/public/creators` : `${base}/v1/public/creators`
   return `${prefix}/${encodeURIComponent(creatorId.value)}`
 }
 
+// 顶层 await：SSR 时阻塞至数据就绪并写入 payload，客户端 hydration 直接复用，不会二次请求；
+// key 含 creatorId 且 watch 它，切换创作者时自动重取；4s 超时防上游慢响应拖垮首屏。
 const { data: creatorRes, error: creatorError, pending: creatorPending, refresh: refreshCreator } = await useAsyncData<ApiEnvelope<CreatorProfile>>(
   () => `public-creator-${creatorId.value}`,
   () => $fetch<ApiEnvelope<CreatorProfile>>(buildCreatorUrl(), { timeout: 4000 }),
   { watch: [creatorId] }
 )
 
+// ==================== 3. 四态派生与 SEO ====================
 const profile = computed<CreatorProfile | null>(() => {
   const env = creatorRes.value
   if (!env || env.code !== 0 || !env.data) return null
   return env.data
 })
 
+// 兼容 $fetch 错误的两种状态字段（statusCode/status）；isLoadError 排除 404——
+// “创作者不存在”与“加载失败”渲染不同的文案和动作（后者提供重试按钮）。
 const errorStatus = computed(() => {
   const err = creatorError.value as { statusCode?: number; status?: number } | null
   return err?.statusCode || err?.status || 0
 })
 
 const isLoadError = computed(() => !creatorPending.value && !profile.value && Boolean(creatorError.value) && errorStatus.value !== 404)
+// 无错误但也拿不到有效 profile（如信封 code!==0）同样按 404 处理。
 const notFound = computed(() => !creatorPending.value && !profile.value && !isLoadError.value)
 
+// 仅 SSR 侧设置 HTTP 404 状态码，避免搜索引擎把不存在的创作者当 200 页面收录；requestEvent 只在服务端存在。
 if (import.meta.server && requestEvent && notFound.value) {
   setResponseStatus(requestEvent, 404)
 }
 
 const projects = computed<CreatorProjectItem[]>(() => profile.value?.items ?? [])
 
+// 直接截取 ISO 字符串前 10 位（YYYY-MM-DD），不做 Date 解析，避免服务端/客户端时区差导致日期偏移。
 const joinedDate = computed(() => {
   const raw = profile.value?.created_at || ''
   return raw.length >= 10 ? raw.slice(0, 10) : raw
@@ -85,6 +104,7 @@ const pageTitle = computed(() =>
     : '创作者不存在 — ForkCraft 复刻工坊'
 )
 
+// title/description 用 computed 随数据响应式更新，SSR 直出即带完整 SEO 元信息。
 useHead({
   title: pageTitle,
   meta: [
@@ -99,21 +119,7 @@ useHead({
   ]
 })
 
-const categoryLabels: Record<string, string> = {
-  html_app: '可运行网页',
-  doc_report: '研报图文',
-  image_gallery: '图文画廊'
-}
-
-function categoryLabel(category?: string) {
-  if (!category) return '作品'
-  return categoryLabels[category] || category
-}
-
-function visibleTags(item: CreatorProjectItem) {
-  return (item.tags || []).slice(0, 3)
-}
-
+// ==================== 4. 展示辅助 ====================
 function formatNumber(n?: number) {
   return Number(n || 0).toLocaleString('en-US')
 }
@@ -316,18 +322,6 @@ function formatNumber(n?: number) {
 
 .creator-grid > * {
   min-width: 0;
-}
-
-.creator-card {
-  overflow: hidden;
-}
-
-.creator-cover {
-  position: relative;
-  aspect-ratio: 315 / 210;
-  overflow: hidden;
-  border-radius: 3px 3px 0 0;
-  background: #eaeaea;
 }
 
 .creator-empty {

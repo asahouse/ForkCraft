@@ -1,4 +1,12 @@
 <script setup lang="ts">
+// 模块职责：账号与密钥页——左栏 BYOK（自备模型密钥）配置，右栏平台积分余额、卡密兑换与收支流水。
+// 渲染模式：SPA（nuxt.config.ts routeRules '/settings/**' ssr:false），localStorage 与登录态只在客户端访问。
+// 关键数据流 / 状态机：BYOK——applyPreset 预填渠道 → saveByok 经 useByok 校验后写入 localStorage（仅本机），
+//   页面只展示 maskApiKey 的打码结果；发起对比时由请求层以 X-BYOK-Config 头瞬态转发，服务端零存储零日志。
+//   积分——handleRedeem POST /v1/billing/redeem → 用返回的 credit_balance 同步本页与全局 authUser →
+//   fetchLedger 重拉第一页流水；loadMoreLedger 按 page 递增追加。
+// 安全边界：API Key 绝不 POST 给后端保存，“校验配置”仅做本地格式检查、不发任何网络请求；
+//   积分为整数（100 积分 = ¥1.00），仅展示层做 /100 折算，余额变动一律以服务端返回为准。
 import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthModal } from '~/composables/useAuth'
 import { useByok } from '~/composables/useByok'
@@ -7,6 +15,8 @@ import type { ByokPresetId } from '~/composables/useByok'
 const config = useRuntimeConfig()
 const { authUser, authLoaded, openAuthModal } = useAuthModal()
 
+// ==================== 1. 流水原因字典 ====================
+// 将后端流水 reason 枚举映射为中文；未知枚举原样透传，后端新增类型时不至于显示空白。
 const reasonLabel: Record<string, string> = {
   signup_bonus: '注册赠送',
   redeem_code: '卡密兑换',
@@ -28,21 +38,29 @@ const byok = useByok()
 
 const apiBase = computed(() => String(config.public.apiBase || '/api'))
 
+// ==================== 2. 页面状态：BYOK 表单 / 积分流水 ====================
 const selectedPreset = ref<ByokPresetId>('siliconflow')
 const baseUrl = ref('https://api.siliconflow.cn/v1')
 const apiKey = ref('')
 const modelName = ref('deepseek-ai/DeepSeek-V3')
 const byokMsg = ref<{ type: 'ok' | 'error'; text: string } | null>(null)
+// savedMask 只保存打码后的展示串；明文密钥仅存在于 password 输入框与 localStorage。
 const savedMask = ref('')
 
 const redeemCode = ref('')
 const redeeming = ref(false)
 const redeemMsg = ref<{ type: 'ok' | 'error'; text: string } | null>(null)
+const redeemHelpOpen = ref(false)
 const balanceCredits = ref<number | null>(null)
 const ledgerItems = ref<Array<{ reason: string; delta: number; balance_after: number; created_at: string }>>([])
 const ledgerLoading = ref(false)
 const ledgerError = ref('')
+const ledgerPage = ref(1)
+const ledgerHasMore = ref(false)
+const ledgerLoadingMore = ref(false)
 
+// ==================== 3. BYOK：预设 / 保存 / 清除 / 本地校验 ====================
+// 预设只填充表单不落地；用户手改 Base URL 时模板 @input 会把 selectedPreset 置为 custom。
 function applyPreset(presetId: Exclude<ByokPresetId, 'custom'>) {
   const preset = byok.getPreset(presetId)
   if (!preset) return
@@ -52,6 +70,7 @@ function applyPreset(presetId: Exclude<ByokPresetId, 'custom'>) {
   byokMsg.value = null
 }
 
+// 先经 validateBaseUrl 规范化再写 localStorage，存储用 normalized 值；成功后仅回显打码密钥，不在提示中暴露明文。
 function saveByok() {
   byokMsg.value = null
   const urlCheck = byok.validateBaseUrl(baseUrl.value)
@@ -80,11 +99,33 @@ function clearByok() {
   byokMsg.value = { type: 'ok', text: '已清除本地保存的模型密钥。' }
 }
 
+// 纯本地格式校验，零网络请求：URL 合法性、Key 非空且无控制字符、模型名 1–128 字符且拒绝控制字符（防请求头注入）。
+function validateByok() {
+  byokMsg.value = null
+  const urlCheck = byok.validateBaseUrl(baseUrl.value)
+  if (!urlCheck.ok) {
+    byokMsg.value = { type: 'error', text: urlCheck.error }
+    return
+  }
+  if (!byok.isValidApiKey(apiKey.value.trim())) {
+    byokMsg.value = { type: 'error', text: 'API Key 格式不正确：不能为空，且不能包含空格或换行等控制字符。' }
+    return
+  }
+  const model = modelName.value.trim()
+  if (!model || model.length > 128 || /[\u0000-\u001F\u007F]/.test(model)) {
+    byokMsg.value = { type: 'error', text: '模型名不正确：需为 1–128 个字符，且不能包含换行等控制字符。' }
+    return
+  }
+  byokMsg.value = { type: 'ok', text: '校验通过：接口地址、模型名与密钥格式均有效。尚未保存，也未发起任何网络请求。' }
+}
+
+// ==================== 4. 积分流水：首屏与追加加载 ====================
 async function fetchLedger() {
   ledgerLoading.value = true
   ledgerError.value = ''
   try {
-    const res = await fetch(`${apiBase.value}/v1/billing/ledger`, { credentials: 'include' })
+    const res = await fetch(`${apiBase.value}/v1/billing/ledger?page=1`, { credentials: 'include' })
+    // 401 静默返回：模板会展示登录引导，不叠加错误提示。
     if (res.status === 401) return
     if (!res.ok) {
       ledgerError.value = '积分流水加载失败，请重试。'
@@ -92,12 +133,16 @@ async function fetchLedger() {
     }
     const payload = await res.json()
     if (payload?.code === 0 && payload?.data) {
+      // 余额以服务端为准，并回写全局 authUser，让顶栏等其他组件同步最新积分。
       if (typeof payload.data.balance === 'number') {
         balanceCredits.value = payload.data.balance
         if (authUser.value) authUser.value.credit_balance = payload.data.balance
       }
       if (Array.isArray(payload.data.items)) {
         ledgerItems.value = payload.data.items
+        ledgerPage.value = 1
+        // 无总数字段：用“本页条数 >= page_size”推断可能还有下一页，多请求一次空页即自然终止。
+        ledgerHasMore.value = payload.data.items.length >= (Number(payload.data.page_size) || 20)
       }
     } else {
       ledgerError.value = payload?.message || '积分流水加载失败，请重试。'
@@ -109,6 +154,42 @@ async function fetchLedger() {
   }
 }
 
+// 防重入 + hasMore 双守卫；仅成功才推进 ledgerPage，失败重试仍请求同一页，不会跳页丢记录。
+async function loadMoreLedger() {
+  if (ledgerLoadingMore.value || !ledgerHasMore.value) return
+  ledgerLoadingMore.value = true
+  ledgerError.value = ''
+  const nextPage = ledgerPage.value + 1
+  try {
+    const res = await fetch(`${apiBase.value}/v1/billing/ledger?page=${nextPage}`, { credentials: 'include' })
+    if (res.status === 401) {
+      ledgerHasMore.value = false
+      return
+    }
+    if (!res.ok) {
+      ledgerError.value = '加载更多流水失败，请重试。'
+      return
+    }
+    const payload = await res.json()
+    if (payload?.code === 0 && payload?.data && Array.isArray(payload.data.items)) {
+      ledgerItems.value = [...ledgerItems.value, ...payload.data.items]
+      ledgerPage.value = nextPage
+      ledgerHasMore.value = payload.data.items.length >= (Number(payload.data.page_size) || 20)
+      if (typeof payload.data.balance === 'number') {
+        balanceCredits.value = payload.data.balance
+        if (authUser.value) authUser.value.credit_balance = payload.data.balance
+      }
+    } else {
+      ledgerError.value = payload?.message || '加载更多流水失败，请重试。'
+    }
+  } catch {
+    ledgerError.value = '网络连接异常，暂时无法拉取更多流水。'
+  } finally {
+    ledgerLoadingMore.value = false
+  }
+}
+
+// ==================== 5. 卡密兑换与余额展示 ====================
 async function handleRedeem() {
   redeemMsg.value = null
   const code = redeemCode.value.trim()
@@ -116,6 +197,7 @@ async function handleRedeem() {
     redeemMsg.value = { type: 'error', text: '请输入 16 位充值卡密。' }
     return
   }
+  // redeeming 锁防重复提交：卡密单次有效，重复请求虽会被后端拒绝，仍需前端拦截。
   redeeming.value = true
   try {
     const res = await fetch(`${apiBase.value}/v1/billing/redeem`, {
@@ -138,6 +220,7 @@ async function handleRedeem() {
       balanceCredits.value = payload.data.credit_balance
       if (authUser.value) authUser.value.credit_balance = payload.data.credit_balance
     }
+    // 成功后清空输入、回写全局余额，并重拉流水让“卡密兑换”记录立即可见。
     redeemCode.value = ''
     redeemMsg.value = { type: 'ok', text: '兑换成功，积分已实时到账。' }
     await fetchLedger()
@@ -148,6 +231,7 @@ async function handleRedeem() {
   }
 }
 
+// 优先流水接口的实时余额，未加载时回退 authUser 快照；/100 仅用于展示折算，计费一律用整数积分。
 const formattedBalance = computed(() => {
   if (balanceCredits.value === null) {
     if (authUser.value && typeof authUser.value.credit_balance === 'number') {
@@ -159,18 +243,25 @@ const formattedBalance = computed(() => {
   return `${balanceCredits.value} 积分（¥${(balanceCredits.value / 100).toFixed(2)}）`
 })
 
+// ==================== 6. 生命周期与登录态联动 ====================
+// 登出即重置余额/流水/分页与提示，防止上一账号数据残留。
 watch(authUser, (user, prevUser) => {
   if (!user) {
     balanceCredits.value = null
     ledgerItems.value = []
+    ledgerPage.value = 1
+    ledgerHasMore.value = false
     redeemMsg.value = null
     return
   }
+  // prevUser 守卫区分“登录”与“资料刷新”：仅 null→user 时拉流水，避免 authUser 每次更新都重复请求。
   if (!prevUser) {
     void fetchLedger()
   }
 })
 
+// 从 localStorage 回填表单（明文进 type=password 输入框便于修改）；
+// 已登录则直接拉流水，补足 watch 只响应“变化”而覆盖不到初始已登录的空档。
 onMounted(() => {
   const existing = byok.load()
   if (existing) {
@@ -276,6 +367,7 @@ onMounted(() => {
 
         <div class="mt-5 flex min-w-0 flex-wrap items-center gap-2.5">
           <button type="button" class="fc-btn fc-btn-primary min-w-0" @click="saveByok">保存到本机浏览器</button>
+          <button type="button" class="fc-btn fc-btn-secondary min-w-0" @click="validateByok">校验配置</button>
           <button v-if="savedMask || apiKey" type="button" class="fc-btn fc-btn-secondary hover:!border-[#FECACA] hover:!bg-[#FEF2F2] hover:!text-[#DC2626]" @click="clearByok">清除密钥</button>
         </div>
       </section>
@@ -344,6 +436,23 @@ onMounted(() => {
             {{ redeemMsg.text }}
           </p>
 
+          <div class="mt-3 rounded-[6px] border border-black/[0.08] bg-[#FAF9F6] px-3 py-2">
+            <button
+              type="button"
+              class="w-full select-none text-left text-[11.5px] font-medium text-[#52525B] transition-colors hover:text-[#18181B]"
+              :aria-expanded="redeemHelpOpen"
+              aria-controls="redeem-help-panel"
+              @click="redeemHelpOpen = !redeemHelpOpen"
+            >
+              如何获取充值卡密？
+            </button>
+            <div v-if="redeemHelpOpen" id="redeem-help-panel" class="mt-2 space-y-1.5 text-[11px] leading-relaxed text-[#8A8A93]">
+              <p>内测期间，充值卡密通过官方社区与内测邀请渠道限量发放，请留意站内公告与社群通知。</p>
+              <p>每张卡密仅可兑换一次，兑换后积分实时到账，折算比例为 100 积分 = ¥1.00。</p>
+              <p>暂时没有卡密也不影响体验：在左侧配置自备模型密钥（BYOK）即可发起对比，BYOK 模式不消耗平台积分。</p>
+            </div>
+          </div>
+
           <div class="mt-5">
             <h3 class="mb-2 text-xs font-semibold text-[#52525B]">最近流水</h3>
             <div v-if="ledgerLoading && ledgerItems.length === 0" class="fc-subpanel px-3 py-4 text-center text-xs text-[#8A8A93]">
@@ -371,6 +480,16 @@ onMounted(() => {
                   </tr>
                 </tbody>
               </table>
+              <div v-if="ledgerHasMore" class="mt-2.5 flex justify-center">
+                <button
+                  type="button"
+                  class="fc-btn fc-btn-secondary fc-btn-sm"
+                  :disabled="ledgerLoadingMore"
+                  @click="loadMoreLedger"
+                >
+                  {{ ledgerLoadingMore ? '加载中…' : '加载更多流水' }}
+                </button>
+              </div>
             </div>
           </div>
         </template>

@@ -22,14 +22,14 @@ const (
 	PlatformClaude   = "claude"
 	PlatformManual   = "manual"
 
-	PlatformQoder   = "qoder"
-	PlatformTrae    = "trae"
-	PlatformMiniMax = "minimax"
-	PlatformCursor  = "cursor"
-	PlatformZhipu   = "zhipu"
-	PlatformYuanbao  = "yuanbao"
-	PlatformWenxin   = "wenxin"
-	PlatformStepfun  = "stepfun"
+	PlatformQoder     = "qoder"
+	PlatformTrae      = "trae"
+	PlatformMiniMax   = "minimax"
+	PlatformCursor    = "cursor"
+	PlatformZhipu     = "zhipu"
+	PlatformYuanbao   = "yuanbao"
+	PlatformWenxin    = "wenxin"
+	PlatformStepfun   = "stepfun"
 	PlatformWorkBuddy = "workbuddy"
 
 	CategoryHTMLApp      = "html_app"
@@ -49,18 +49,18 @@ const (
 
 var (
 	ValidSourcePlatforms = map[string]struct{}{
-		PlatformDeepSeek: {},
-		PlatformDoubao:   {},
-		PlatformKimi:     {},
-		PlatformQwen:     {},
-		PlatformChatGPT:  {},
-		PlatformClaude:   {},
-		PlatformManual:   {},
-		PlatformQoder:    {},
-		PlatformTrae:     {},
-		PlatformMiniMax:  {},
-		PlatformCursor:   {},
-		PlatformZhipu:    {},
+		PlatformDeepSeek:  {},
+		PlatformDoubao:    {},
+		PlatformKimi:      {},
+		PlatformQwen:      {},
+		PlatformChatGPT:   {},
+		PlatformClaude:    {},
+		PlatformManual:    {},
+		PlatformQoder:     {},
+		PlatformTrae:      {},
+		PlatformMiniMax:   {},
+		PlatformCursor:    {},
+		PlatformZhipu:     {},
 		PlatformYuanbao:   {},
 		PlatformWenxin:    {},
 		PlatformStepfun:   {},

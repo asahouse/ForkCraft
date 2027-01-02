@@ -1,4 +1,8 @@
 <script setup lang="ts">
+// 模块职责：全站根布局 —— 固定顶栏（主导航 / 登录态 / 积分展示）、移动端抽屉导航、页脚，以及全局登录弹窗 <AuthModal> 的挂载点。
+// 渲染模式：通用（公开页走 SSR、工作台走 SPA 时都会渲染本布局）。因此 setup 顶层不得直接访问 window/document，DOM 操作全部放进 onMounted。
+// 关键数据流：onMounted 调 fetchMe 探询 Cookie 会话 → 写入 useAuthModal 的全局 useState → 模板按 authUser 有无切换登录按钮 / 用户菜单。
+// 安全边界：积分余额只是 Go 返回的只读展示字段，前端不做任何积分计算或扣减；所有请求经同域 /api 由 Nginx 直转 Go。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const config = useRuntimeConfig()
@@ -12,6 +16,7 @@ const mobileNavOpen = ref(false)
 const menuRoot = ref<HTMLElement | null>(null)
 const loggingOut = ref(false)
 
+// 路由切换即收起两个浮层，避免跳转后菜单仍悬浮遮挡新页面内容。
 watch(
   () => route.fullPath,
   () => {
@@ -34,6 +39,7 @@ function closeMenu() {
   menuOpen.value = false
 }
 
+// 用 document 级点击 + contains 判断“点击菜单外部”关闭；菜单触发按钮本身在 menuRoot 内，不会被误判为外部点击。
 function handleDocumentClick(event: MouseEvent) {
   if (!menuOpen.value) return
   const target = event.target as Node | null
@@ -49,6 +55,7 @@ function handleKeydown(event: KeyboardEvent) {
   }
 }
 
+// loggingOut 防重入避免重复登出请求；登出后若停留在私有页 /my 必须跳回首页，防止展示已失效的登录态内容。
 async function handleLogout() {
   if (loggingOut.value) return
   loggingOut.value = true
@@ -63,6 +70,7 @@ async function handleLogout() {
   }
 }
 
+// 会话探询放在 onMounted（仅客户端执行）：SSR 与水合阶段不发带凭证请求，保证服务端与浏览器首帧渲染一致，避免水合不匹配。
 onMounted(() => {
   void fetchMe(apiBase.value)
   document.addEventListener('click', handleDocumentClick)

@@ -1,11 +1,19 @@
+// 模块职责：项目所有者视角的仓储层——列表与统计、元数据更新
+// （标题/分类/标签/摘要/默认展示节点）、可见性与发布审核翻转、删除。
+// 调用链路：handler/projects.go、handler/visibility.go → 本文件函数 →
+// PostgreSQL projects / conversation_nodes / artifacts 表；Fork 克隆见 fork.go。
+// 关键不变量 / 安全边界：
+//   - 所有写操作都带 owner_id 条件（所有者身份来自鉴权上下文，绝不取自请求体）；
+//   - 翻转为 public 时必须在同一事务内原子提交 audit_status='approved' 与
+//     artifacts.safety_checked=TRUE（前置 PII 复扫 + 内容机审由 handler 层完成）；
+//   - 非法 UUID（PG 22P02）统一映射为 ErrNotFound，不向外泄露数据库错误细节。
+
 package repo
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -23,6 +31,10 @@ const (
 )
 
 var ErrNotFound = errors.New("project not found")
+
+// ErrInvalidInput 标记客户端输入校验失败（可安全回显原因，映射 HTTP 400）；
+// 与基础设施错误（连接失败等，必须映射 500 且不回显细节）严格区分。
+var ErrInvalidInput = errors.New("invalid input")
 
 const (
 	maxProjectTags     = 8
@@ -178,6 +190,10 @@ func UpdateProjectVisibility(ctx context.Context, pool *db.Pool, projectID, visi
 	}
 
 	if visibility == VisibilityPublic {
+		// WHY：发布必须走事务——visibility / audit_status / artifacts.safety_checked
+		// 三者原子翻转。safety_checked 是沙盒永久公开嵌入的放行依据（替代 1 小时
+		// HMAC 预览令牌）；若分步写入，中途失败会留下“已公开但产物未过审”的窗口。
+		// 前置条件：handler 层已完成服务端二次 PII 扫描 + 内容安全机审。
 		tx, err := raw.Begin(ctx)
 		if err != nil {
 			return err
@@ -230,6 +246,9 @@ func UpdateProjectVisibility(ctx context.Context, pool *db.Pool, projectID, visi
 	return nil
 }
 
+// isInvalidTextRepresentation 识别 PostgreSQL 22P02（非法 UUID 等文本表示）：
+// 把用户传入的坏 ID 统一映射为 ErrNotFound/404，而不是向客户端泄露驱动层错误细节。
+// 包内所有仓储文件共用此唯一判定，避免同义助手函数漂移。
 func isInvalidTextRepresentation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "22P02"
@@ -247,6 +266,7 @@ type MyProjectItem struct {
 	SourceURL      string    `json:"source_url,omitempty"`
 	NodeCount      int       `json:"node_count"`
 	ArtifactCount  int       `json:"artifact_count"`
+	DefaultNodeID  string    `json:"default_node_id,omitempty"`
 	UpdatedAt      time.Time `json:"updated_at"`
 	CreatedAt      time.Time `json:"created_at"`
 }
@@ -294,6 +314,7 @@ func ListProjectsByOwner(ctx context.Context, pool *db.Pool, ownerID, visibility
 		       COALESCE(p.source_url, '') AS source_url,
 		       COALESCE((SELECT COUNT(*) FROM conversation_nodes n WHERE n.project_id = p.id), 0) AS node_count,
 		       COALESCE((SELECT COUNT(*) FROM artifacts a WHERE a.project_id = p.id), 0) AS artifact_count,
+		       COALESCE(p.default_node_id::text, '') AS default_node_id,
 		       p.updated_at, p.created_at
 		FROM projects p
 		WHERE p.owner_id = $1::uuid`
@@ -312,7 +333,7 @@ func ListProjectsByOwner(ctx context.Context, pool *db.Pool, ownerID, visibility
 		var item MyProjectItem
 		if err := rows.Scan(
 			&item.ID, &item.Slug, &item.Title, &item.Summary, &item.Category, &item.Tags, &item.Visibility,
-			&item.SourcePlatform, &item.SourceURL, &item.NodeCount, &item.ArtifactCount, &item.UpdatedAt, &item.CreatedAt,
+			&item.SourcePlatform, &item.SourceURL, &item.NodeCount, &item.ArtifactCount, &item.DefaultNodeID, &item.UpdatedAt, &item.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -329,30 +350,67 @@ func ListProjectsByOwner(ctx context.Context, pool *db.Pool, ownerID, visibility
 
 const maxProjectSummaryRunes = 500
 
-func UpdateProjectMeta(ctx context.Context, pool *db.Pool, projectID, ownerID, title, category string, tags *[]string, summary *string) (*MyProjectItem, error) {
+func UpdateProjectMeta(ctx context.Context, pool *db.Pool, projectID, ownerID, title, category string, tags *[]string, summary *string, defaultNodeID *string) (*MyProjectItem, error) {
+	// 步骤 1：参数校验。指针字段（tags/summary/default_node_id）为 nil 表示“不修改”，
+	// 非 nil 才参与更新——这是 PATCH 式部分更新语义，空串与 nil 含义不同。
 	cleanTitle := strings.TrimSpace(title)
-	if cleanTitle == "" || utf8.RuneCountInString(cleanTitle) > 200 {
-		return nil, errors.New("title must be between 1 and 200 characters")
+	if cleanTitle == "" && defaultNodeID == nil {
+		return nil, fmt.Errorf("%w: title must be between 1 and 200 characters", ErrInvalidInput)
+	}
+	if cleanTitle != "" && utf8.RuneCountInString(cleanTitle) > 200 {
+		return nil, fmt.Errorf("%w: title must be between 1 and 200 characters", ErrInvalidInput)
 	}
 	cleanCat := strings.TrimSpace(category)
 	if cleanCat != "" && cleanCat != "html_app" && cleanCat != "doc_report" && cleanCat != "image_gallery" {
-		return nil, errors.New("invalid category")
+		return nil, fmt.Errorf("%w: invalid category", ErrInvalidInput)
 	}
 	var cleanSummary string
 	if summary != nil {
 		cleanSummary = strings.TrimSpace(*summary)
 		if utf8.RuneCountInString(cleanSummary) > maxProjectSummaryRunes {
-			return nil, errors.New("summary must be at most 500 characters")
+			return nil, fmt.Errorf("%w: summary must be at most 500 characters", ErrInvalidInput)
 		}
+	}
+	var cleanDefaultNode string
+	if defaultNodeID != nil {
+		cleanDefaultNode = strings.TrimSpace(*defaultNodeID)
 	}
 	raw := pool.Raw()
 	if raw == nil {
 		return nil, db.ErrNotConfigured
 	}
 
-	setParts := []string{"title = $1", "updated_at = NOW()"}
-	args := make([]any, 0, 6)
-	args = append(args, cleanTitle)
+	tx, err := raw.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// 步骤 2 / 授权边界：目标节点必须真实存在且属于本项目，禁止把别人项目的节点设为默认展示节点。
+	if cleanDefaultNode != "" {
+		var exists bool
+		if err := tx.QueryRow(ctx,
+			`SELECT EXISTS(SELECT 1 FROM conversation_nodes WHERE id = $1::uuid AND project_id = $2::uuid)`,
+			cleanDefaultNode, projectID,
+		).Scan(&exists); err != nil {
+			if isInvalidTextRepresentation(err) {
+				return nil, ErrNotFound
+			}
+			return nil, err
+		}
+		if !exists {
+			return nil, ErrNotFound
+		}
+	}
+
+	// 步骤 3：动态拼装 SET 子句（仅包含本次传入的字段），WHERE 带 owner_id 防越权，
+	// RETURNING 直接回读最新行，避免二次查询。
+	setParts := []string{"updated_at = NOW()"}
+	args := make([]any, 0, 7)
+	if cleanTitle != "" {
+		args = append(args, cleanTitle)
+		setParts = append(setParts, "title = $"+itoa(len(args)))
+	}
 	if cleanCat != "" {
 		args = append(args, cleanCat)
 		setParts = append(setParts, "category = $"+itoa(len(args)))
@@ -364,6 +422,14 @@ func UpdateProjectMeta(ctx context.Context, pool *db.Pool, projectID, ownerID, t
 	if summary != nil {
 		args = append(args, cleanSummary)
 		setParts = append(setParts, "summary = $"+itoa(len(args)))
+	}
+	if defaultNodeID != nil {
+		if cleanDefaultNode == "" {
+			setParts = append(setParts, "default_node_id = NULL")
+		} else {
+			args = append(args, cleanDefaultNode)
+			setParts = append(setParts, "default_node_id = $"+itoa(len(args))+"::uuid")
+		}
 	}
 	args = append(args, projectID, ownerID)
 	idPlaceholder := "$" + itoa(len(args)-1)
@@ -377,17 +443,21 @@ func UpdateProjectMeta(ctx context.Context, pool *db.Pool, projectID, ownerID, t
 		           COALESCE(source_url, ''),
 		           COALESCE((SELECT COUNT(*) FROM conversation_nodes n WHERE n.project_id = projects.id), 0),
 		           COALESCE((SELECT COUNT(*) FROM artifacts a WHERE a.project_id = projects.id), 0),
+		           COALESCE(default_node_id::text, ''),
 		           updated_at, created_at`
 
 	var item MyProjectItem
-	err := raw.QueryRow(ctx, query, args...).Scan(
+	err = tx.QueryRow(ctx, query, args...).Scan(
 		&item.ID, &item.Slug, &item.Title, &item.Summary, &item.Category, &item.Tags, &item.Visibility,
-		&item.SourcePlatform, &item.SourceURL, &item.NodeCount, &item.ArtifactCount, &item.UpdatedAt, &item.CreatedAt,
+		&item.SourcePlatform, &item.SourceURL, &item.NodeCount, &item.ArtifactCount, &item.DefaultNodeID, &item.UpdatedAt, &item.CreatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) || isInvalidTextRepresentation(err) {
 			return nil, ErrNotFound
 		}
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	if item.Tags == nil {
@@ -414,6 +484,8 @@ func DeleteProjectForOwner(ctx context.Context, pool *db.Pool, projectID, ownerI
 	return tag.RowsAffected() > 0, nil
 }
 
+// WHY：只读展示用途；任何余额变动必须走 billing 包的事务 + FOR UPDATE 行锁路径，
+// 严禁基于此处的读值在内存中“先读后写”。
 func GetUserCreditBalance(ctx context.Context, pool *db.Pool, userID string) (int, error) {
 	raw := pool.Raw()
 	if raw == nil {
@@ -428,412 +500,4 @@ func GetUserCreditBalance(ctx context.Context, pool *db.Pool, userID string) (in
 		return 0, err
 	}
 	return bal, nil
-}
-
-const forkTitleSuffix = "（复刻）"
-
-type forkArtifact struct {
-	oldID         string
-	artifactType  string
-	title         string
-	sourceCode    string
-	ossURL        string
-	meta          string
-	safetyChecked bool
-	createdAt     time.Time
-}
-
-type forkNode struct {
-	oldID         string
-	oldParentID   string
-	branchLabel   string
-	role          string
-	content       string
-	reasoning     string
-	modelProvider string
-	modelName     string
-	modelFilingNo string
-	tokenIn       int
-	tokenOut      int
-	costCredits   int
-	estCostCNY    string
-	ttftMS        int
-	latencyMS     int
-	evalScores    string
-	artifactID    string
-	createdAt     time.Time
-}
-
-// ForkProject deep-copies a public project (or one owned by newOwnerID) into a
-// new private, pending-audit project inside a single transaction.
-func ForkProject(ctx context.Context, pool *db.Pool, sourceProjectID, newOwnerID string) (projectID, slug string, err error) {
-	return ForkProjectFromNode(ctx, pool, sourceProjectID, newOwnerID, "")
-}
-
-// ancestorPathNodes returns only the nodes on the path [root ... fromNodeID],
-// ordered root-first. Parent chains are walked with a cycle guard; a missing
-// target yields nil.
-func ancestorPathNodes(nodes []forkNode, fromNodeID string) []forkNode {
-	byID := make(map[string]int, len(nodes))
-	for i, n := range nodes {
-		byID[n.oldID] = i
-	}
-	start, ok := byID[fromNodeID]
-	if !ok {
-		return nil
-	}
-	path := make([]forkNode, 0, 8)
-	seen := make(map[int]struct{}, 8)
-	for idx := start; ; {
-		if _, dup := seen[idx]; dup {
-			break
-		}
-		seen[idx] = struct{}{}
-		n := nodes[idx]
-		path = append(path, n)
-		if n.oldParentID == "" || n.oldParentID == n.oldID {
-			break
-		}
-		pi, ok := byID[n.oldParentID]
-		if !ok {
-			break
-		}
-		idx = pi
-	}
-	for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
-		path[i], path[j] = path[j], path[i]
-	}
-	return path
-}
-
-// ForkProjectFromNode clones a project. When fromNodeID is empty the entire
-// project is deep-copied; otherwise only the ancestor path [root ... fromNodeID]
-// and the artifacts referenced by those nodes are cloned, and the new project's
-// default_node_id points at the cloned fromNodeID.
-func ForkProjectFromNode(ctx context.Context, pool *db.Pool, sourceProjectID, newOwnerID, fromNodeID string) (projectID, slug string, err error) {
-	raw := pool.Raw()
-	if raw == nil {
-		return "", "", db.ErrNotConfigured
-	}
-
-	tx, err := raw.Begin(ctx)
-	if err != nil {
-		return "", "", err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	var (
-		srcTitle       string
-		srcSummary     string
-		srcCategory    string
-		srcTags        []string
-		srcDefaultNode string
-		srcPlatform    string
-		srcURL         string
-	)
-	err = tx.QueryRow(ctx,
-		`SELECT title, COALESCE(summary, ''), category, COALESCE(tags, '{}'),
-		        COALESCE(default_node_id::text, ''),
-		        COALESCE(NULLIF(source_platform, ''), 'manual'), COALESCE(source_url, '')
-		 FROM projects
-		 WHERE id = $1::uuid AND (visibility = 'public' OR owner_id = $2::uuid)`,
-		sourceProjectID, newOwnerID,
-	).Scan(&srcTitle, &srcSummary, &srcCategory, &srcTags, &srcDefaultNode, &srcPlatform, &srcURL)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) || isInvalidTextRepresentation(err) {
-			return "", "", ErrNotFound
-		}
-		return "", "", err
-	}
-	if srcTags == nil {
-		srcTags = []string{}
-	}
-
-	if fromNodeID != "" {
-		var exists bool
-		if err := tx.QueryRow(ctx,
-			`SELECT EXISTS(SELECT 1 FROM conversation_nodes WHERE id = $1::uuid AND project_id = $2::uuid)`,
-			fromNodeID, sourceProjectID,
-		).Scan(&exists); err != nil {
-			if isInvalidTextRepresentation(err) {
-				return "", "", ErrNotFound
-			}
-			return "", "", err
-		}
-		if !exists {
-			return "", "", ErrNotFound
-		}
-	}
-
-	title := strings.TrimSpace(srcTitle)
-	if !strings.HasSuffix(title, forkTitleSuffix) {
-		title = truncateRunes(title, 200-utf8.RuneCountInString(forkTitleSuffix)) + forkTitleSuffix
-	}
-
-	newSlug, err := allocateForkSlug(ctx, tx, title)
-	if err != nil {
-		return "", "", err
-	}
-
-	var newProjectID string
-	err = tx.QueryRow(ctx,
-		`INSERT INTO projects (owner_id, forked_from_id, slug, title, summary, category, tags, visibility, audit_status, source_platform, source_url)
-		 VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, 'private', 'pending', $8, $9)
-		 RETURNING id::text`,
-		newOwnerID, sourceProjectID, newSlug, title, srcSummary, srcCategory, srcTags,
-		sanitizeSourcePlatform(srcPlatform), sanitizeSourceURL(srcURL),
-	).Scan(&newProjectID)
-	if err != nil {
-		return "", "", err
-	}
-
-	nodeRows, err := tx.Query(ctx,
-		`SELECT id::text, COALESCE(parent_id::text, ''), COALESCE(branch_label, 'main'), role, content,
-		        COALESCE(reasoning, ''), COALESCE(model_provider, ''), COALESCE(model_name, ''),
-		        COALESCE(model_filing_no, ''), COALESCE(token_in, 0), COALESCE(token_out, 0),
-		        COALESCE(cost_credits, 0), COALESCE(est_cost_cny, 0)::text,
-		        COALESCE(ttft_ms, 0), COALESCE(latency_ms, 0), COALESCE(eval_scores::text, ''),
-		        COALESCE(artifact_id::text, ''), created_at
-		 FROM conversation_nodes
-		 WHERE project_id = $1::uuid
-		 ORDER BY created_at ASC, id ASC`,
-		sourceProjectID,
-	)
-	if err != nil {
-		return "", "", err
-	}
-	nodes := make([]forkNode, 0, 16)
-	for nodeRows.Next() {
-		var n forkNode
-		if err := nodeRows.Scan(
-			&n.oldID, &n.oldParentID, &n.branchLabel, &n.role, &n.content,
-			&n.reasoning, &n.modelProvider, &n.modelName, &n.modelFilingNo,
-			&n.tokenIn, &n.tokenOut, &n.costCredits, &n.estCostCNY,
-			&n.ttftMS, &n.latencyMS, &n.evalScores, &n.artifactID, &n.createdAt,
-		); err != nil {
-			nodeRows.Close()
-			return "", "", err
-		}
-		nodes = append(nodes, n)
-	}
-	if err := nodeRows.Err(); err != nil {
-		nodeRows.Close()
-		return "", "", err
-	}
-	nodeRows.Close()
-
-	if fromNodeID != "" {
-		nodes = ancestorPathNodes(nodes, fromNodeID)
-		if len(nodes) == 0 {
-			return "", "", ErrNotFound
-		}
-	}
-
-	byOldID := make(map[string]int, len(nodes))
-	for i, n := range nodes {
-		byOldID[n.oldID] = i
-	}
-	children := make([][]int, len(nodes))
-	roots := make([]int, 0)
-	for i, n := range nodes {
-		if n.oldParentID == "" || n.oldParentID == n.oldID {
-			roots = append(roots, i)
-			continue
-		}
-		pi, ok := byOldID[n.oldParentID]
-		if !ok {
-			// Orphan whose parent is missing: treat as a root.
-			roots = append(roots, i)
-			continue
-		}
-		children[pi] = append(children[pi], i)
-	}
-	order := make([]int, 0, len(nodes))
-	visited := make([]bool, len(nodes))
-	queue := append([]int{}, roots...)
-	for head := 0; head < len(queue); head++ {
-		i := queue[head]
-		if visited[i] {
-			continue
-		}
-		visited[i] = true
-		order = append(order, i)
-		queue = append(queue, children[i]...)
-	}
-	// Remaining nodes (cycles) fall back to orphan roots so the clone never fails.
-	for i := range nodes {
-		if !visited[i] {
-			visited[i] = true
-			order = append(order, i)
-		}
-	}
-
-	referencedArtifacts := make(map[string]struct{}, len(nodes))
-	for _, n := range nodes {
-		if n.artifactID != "" {
-			referencedArtifacts[n.artifactID] = struct{}{}
-		}
-	}
-
-	artRows, err := tx.Query(ctx,
-		`SELECT id::text, artifact_type, COALESCE(title, ''), COALESCE(source_code, ''),
-		        COALESCE(oss_url, ''), COALESCE(meta::text, ''), safety_checked, created_at
-		 FROM artifacts
-		 WHERE project_id = $1::uuid
-		 ORDER BY created_at ASC, id ASC`,
-		sourceProjectID,
-	)
-	if err != nil {
-		return "", "", err
-	}
-	artifacts := make([]forkArtifact, 0, 8)
-	for artRows.Next() {
-		var a forkArtifact
-		if err := artRows.Scan(
-			&a.oldID, &a.artifactType, &a.title, &a.sourceCode,
-			&a.ossURL, &a.meta, &a.safetyChecked, &a.createdAt,
-		); err != nil {
-			artRows.Close()
-			return "", "", err
-		}
-		if fromNodeID != "" {
-			if _, ok := referencedArtifacts[a.oldID]; !ok {
-				continue
-			}
-		}
-		artifacts = append(artifacts, a)
-	}
-	if err := artRows.Err(); err != nil {
-		artRows.Close()
-		return "", "", err
-	}
-	artRows.Close()
-
-	artifactIDs := make(map[string]string, len(artifacts))
-	for _, a := range artifacts {
-		var titleParam, ossParam, metaParam any
-		if t := truncateRunes(strings.TrimSpace(a.title), 200); t != "" {
-			titleParam = t
-		}
-		if strings.TrimSpace(a.ossURL) != "" {
-			ossParam = a.ossURL
-		}
-		if a.meta != "" && json.Valid([]byte(a.meta)) {
-			metaParam = a.meta
-		}
-		var newArtID string
-		err := tx.QueryRow(ctx,
-			`INSERT INTO artifacts (project_id, artifact_type, title, source_code, oss_url, meta, safety_checked, created_at)
-			 VALUES ($1::uuid, $2, $3, $4, $5, $6::jsonb, $7, $8)
-			 RETURNING id::text`,
-			newProjectID, a.artifactType, titleParam, a.sourceCode, ossParam, metaParam, a.safetyChecked, a.createdAt,
-		).Scan(&newArtID)
-		if err != nil {
-			return "", "", err
-		}
-		artifactIDs[a.oldID] = newArtID
-	}
-
-	nodeIDs := make(map[string]string, len(nodes))
-	for _, idx := range order {
-		n := nodes[idx]
-		var parentParam any
-		if n.oldParentID != "" {
-			if mapped, ok := nodeIDs[n.oldParentID]; ok {
-				parentParam = mapped
-			}
-		}
-		var artifactParam any
-		if n.artifactID != "" {
-			if mapped, ok := artifactIDs[n.artifactID]; ok {
-				artifactParam = mapped
-			}
-		}
-		var evalParam any
-		if n.evalScores != "" && json.Valid([]byte(n.evalScores)) {
-			evalParam = n.evalScores
-		}
-		branch := truncateRunes(strings.TrimSpace(n.branchLabel), 64)
-		if branch == "" {
-			branch = "main"
-		}
-		var newNodeID string
-		err := tx.QueryRow(ctx,
-			`INSERT INTO conversation_nodes
-			 (project_id, parent_id, branch_label, role, content, reasoning,
-			  model_provider, model_name, model_filing_no,
-			  token_in, token_out, cost_credits, est_cost_cny, ttft_ms, latency_ms,
-			  eval_scores, artifact_id, created_at)
-			 VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9,
-			         $10, $11, $12, $13::numeric, $14, $15, $16::jsonb, $17::uuid, $18)
-			 RETURNING id::text`,
-			newProjectID, parentParam, branch, n.role, n.content,
-			nullableString(n.reasoning), nullableString(n.modelProvider),
-			nullableString(n.modelName), nullableString(n.modelFilingNo),
-			n.tokenIn, n.tokenOut, n.costCredits, n.estCostCNY,
-			nullableInt(int64(n.ttftMS)), nullableInt(int64(n.latencyMS)),
-			evalParam, artifactParam, n.createdAt,
-		).Scan(&newNodeID)
-		if err != nil {
-			return "", "", err
-		}
-		nodeIDs[n.oldID] = newNodeID
-	}
-
-	defaultSource := srcDefaultNode
-	if fromNodeID != "" {
-		defaultSource = fromNodeID
-	}
-	if defaultSource != "" {
-		if newDefault, ok := nodeIDs[defaultSource]; ok {
-			if _, err := tx.Exec(ctx,
-				`UPDATE projects SET default_node_id = $1::uuid, updated_at = NOW() WHERE id = $2::uuid`,
-				newDefault, newProjectID,
-			); err != nil {
-				return "", "", err
-			}
-		}
-	}
-
-	if _, err := tx.Exec(ctx,
-		`UPDATE projects SET fork_count = fork_count + 1 WHERE id = $1::uuid`,
-		sourceProjectID,
-	); err != nil {
-		return "", "", err
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return "", "", err
-	}
-	return newProjectID, newSlug, nil
-}
-
-func allocateForkSlug(ctx context.Context, tx pgx.Tx, title string) (string, error) {
-	base := slugBase(title)
-	if base == "" {
-		base = defaultSlugBase
-	}
-	for attempt := 0; attempt < 5; attempt++ {
-		slug := base + "-fork-" + randomForkHex()
-		var exists bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE slug = $1)`, slug).Scan(&exists); err != nil {
-			return "", err
-		}
-		if !exists {
-			return slug, nil
-		}
-	}
-	return "", errors.New("failed to allocate unique slug")
-}
-
-func randomForkHex() string {
-	buf := make([]byte, 3)
-	if _, err := rand.Read(buf); err != nil {
-		seed := uint64(time.Now().UnixNano())
-		for i := range buf {
-			seed = seed*6364136223846793005 + 1442695040888963407
-			buf[i] = byte(seed >> 33)
-		}
-	}
-	return hex.EncodeToString(buf)
 }
