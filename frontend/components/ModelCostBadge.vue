@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { buildModelTooltip, formatCostCny, resolveModelBrand } from '~/utils/models'
+import { buildModelTooltip, formatCostCny, formatModelDisplayName, resolveModelBrand } from '~/utils/models'
 
 const props = withDefaults(
   defineProps<{
@@ -24,11 +24,12 @@ const costText = computed(() => {
   return formatCostCny(num)
 })
 const showBrandLabel = computed(() => !costText.value && props.size === 'md')
+const displayName = computed(() => formatModelDisplayName(props.modelName))
 const tooltip = computed(() => {
   if (!props.showCost || props.cost === null || props.cost === undefined || Number(props.cost) <= 0) {
-    return buildModelTooltip(props.modelName)
+    return buildModelTooltip(displayName.value)
   }
-  return buildModelTooltip(props.modelName, props.cost)
+  return buildModelTooltip(displayName.value, props.cost)
 })
 </script>
 
@@ -49,7 +50,6 @@ const tooltip = computed(() => {
       width="16"
       height="16"
       class="fc-model-ico"
-      loading="lazy"
       decoding="async"
     />
     <span v-if="costText" class="fc-model-cost">{{ costText }}</span>

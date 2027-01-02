@@ -5,6 +5,7 @@ import {
   buildModelTooltip,
   findModelBrand,
   formatCostCny,
+  formatModelDisplayName,
   getModelIconUrl,
   resolveModelBrand
 } from '../models'
@@ -76,5 +77,15 @@ describe('models — cost formatting and tooltip', () => {
     expect(buildModelTooltip('DeepSeek-V3', 0.015)).toBe('DeepSeek-V3 · 单次花费 ¥0.015')
     expect(buildModelTooltip('Qwen-Max')).toBe('Qwen-Max')
     expect(buildModelTooltip('')).toBe('未知模型')
+  })
+
+  it('formats raw provider slugs into clean human-readable display names', () => {
+    expect(formatModelDisplayName('deepseek-ai/DeepSeek-V3')).toBe('DeepSeek-V3')
+    expect(formatModelDisplayName('deepseek-chat')).toBe('DeepSeek-V3')
+    expect(formatModelDisplayName('doubao-1-5-pro-32k-250115')).toBe('Doubao-1.5-Pro')
+    expect(formatModelDisplayName('claude-3-7-sonnet')).toBe('Claude 3.7 Sonnet')
+    expect(formatModelDisplayName('qwen-max')).toBe('Qwen-Max')
+    expect(formatModelDisplayName('custom-model')).toBe('自备模型')
+    expect(formatModelDisplayName('')).toBe('未知模型')
   })
 })

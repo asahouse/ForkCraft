@@ -50,6 +50,7 @@ interface CapabilitySlot {
   onClass: string
 }
 
+const route = useRoute()
 const config = useRuntimeConfig()
 const requestUrl = useRequestURL()
 
@@ -57,11 +58,19 @@ const pageSize = 12
 const currentPage = ref(1)
 const activeCategory = ref<'all' | 'html_app' | 'doc_report' | 'image_gallery'>('all')
 const activeModel = ref('all')
-const activeTag = ref('')
+const activeTag = ref(typeof route.query.tag === 'string' ? route.query.tag.trim() : '')
 const searchQuery = ref('')
 const appliedQuery = ref('')
 const sortBy = ref<SortKey>('hot')
 let searchTimer: ReturnType<typeof setTimeout> | null = null
+
+watch(
+  () => route.query.tag,
+  (val) => {
+    const next = typeof val === 'string' ? val.trim() : ''
+    if (next !== activeTag.value) activeTag.value = next
+  }
+)
 
 const categories: { key: 'all' | 'html_app' | 'doc_report' | 'image_gallery'; label: string }[] = [
   { key: 'all', label: '全部作品' },
@@ -305,6 +314,12 @@ const categoryCounts = computed<Record<string, number>>(() => {
   }
   return counts
 })
+
+const visibleCategories = computed(() =>
+  categories.filter(
+    (cat) => cat.key === 'all' || (categoryCounts.value[cat.key] || 0) > 0 || activeCategory.value === cat.key
+  )
+)
 
 function itemMatchesModel(item: ExploreProject, brandKey: string): boolean {
   const names = [...(item.models || []), item.primary_model || ''].filter(Boolean)
@@ -585,7 +600,7 @@ useSeoMeta({
             </button>
           </div>
           <ul class="fc-side-list">
-            <li v-for="cat in categories" :key="cat.key">
+            <li v-for="cat in visibleCategories" :key="cat.key">
               <button
                 type="button"
                 class="fc-side-item"
@@ -688,7 +703,7 @@ useSeoMeta({
         <div class="fc-rail-divider" aria-hidden="true"></div>
 
         <ul class="fc-rail-list">
-          <li v-for="cat in categories" :key="cat.key">
+          <li v-for="cat in visibleCategories" :key="cat.key">
             <button
               type="button"
               class="fc-rail-btn"
@@ -770,12 +785,45 @@ useSeoMeta({
               <h1 class="text-[22px] font-bold tracking-tight text-[#18181B]">发现作品</h1>
               <InfoHint text="浏览公开分享的 AI 对话作品，支持在线运行、查看对话过程与一键复刻对比。" />
             </div>
-            <p class="mt-1 text-xs text-[#8A8A93]">
-              共 {{ totalItems }} 个作品
-              <template v-if="activeModelLabel">，模型：{{ activeModelLabel }}</template>
-              <template v-if="activeTag">，标签：#{{ activeTag }}</template>
-              <template v-if="appliedQuery">，关键词：{{ appliedQuery }}</template>
-            </p>
+            <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-[#8A8A93]">
+              <span class="fc-num">共 {{ totalItems }} 个作品</span>
+              <button
+                v-if="activeCategory !== 'all'"
+                type="button"
+                class="fc-active-chip"
+                @click="activeCategory = 'all'"
+              >
+                <span>{{ categories.find((c) => c.key === activeCategory)?.label }}</span>
+                <span aria-hidden="true">×</span>
+              </button>
+              <button
+                v-if="activeModelLabel"
+                type="button"
+                class="fc-active-chip"
+                @click="activeModel = 'all'"
+              >
+                <span>模型：{{ activeModelLabel }}</span>
+                <span aria-hidden="true">×</span>
+              </button>
+              <button
+                v-if="activeTag"
+                type="button"
+                class="fc-active-chip"
+                @click="activeTag = ''"
+              >
+                <span>#{{ activeTag }}</span>
+                <span aria-hidden="true">×</span>
+              </button>
+              <button
+                v-if="appliedQuery"
+                type="button"
+                class="fc-active-chip"
+                @click="clearSearch"
+              >
+                <span>关键词：{{ appliedQuery }}</span>
+                <span aria-hidden="true">×</span>
+              </button>
+            </div>
           </div>
           <div v-if="hasActiveFilter" class="flex items-center gap-2">
             <button
@@ -789,59 +837,77 @@ useSeoMeta({
         </div>
 
         <div class="fc-sort-bar" role="tablist" aria-label="作品排序">
-          <button
-            v-for="option in sortOptions"
-            :key="option.key"
-            type="button"
-            role="tab"
-            class="fc-sort-tab"
-            :class="{ active: sortBy === option.key }"
-            :aria-selected="sortBy === option.key"
-            @click="sortBy = option.key"
-          >
-            {{ option.label }}
-          </button>
-          <div class="fc-search">
-            <input
-              v-model="searchQuery"
-              type="search"
-              class="fc-search-input"
-              placeholder="搜索作品关键词..."
-              aria-label="搜索作品关键词"
-              enterkeyhint="search"
-              @input="onSearchInput"
-            />
+          <div class="fc-sort-tabs">
             <button
-              v-if="searchQuery"
+              v-for="option in sortOptions"
+              :key="option.key"
               type="button"
-              class="fc-search-clear"
-              title="清空搜索"
-              aria-label="清空搜索"
-              @click="clearSearch"
+              role="tab"
+              class="fc-sort-tab"
+              :class="{ active: sortBy === option.key }"
+              :aria-selected="sortBy === option.key"
+              @click="sortBy = option.key"
             >
-              ×
+              {{ option.label }}
             </button>
           </div>
-          <button
-            type="button"
-            class="fc-mobile-filter-btn"
-            title="展开筛选"
-            aria-label="展开筛选"
-            :aria-expanded="drawerOpen"
-            @click="openDrawer"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
+          <div class="fc-sort-tools">
+            <div class="fc-search">
+              <svg
+                class="fc-search-icon"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="9" cy="9" r="5.5" />
+                <path d="M13.5 13.5L17 17" />
+              </svg>
+              <input
+                v-model="searchQuery"
+                type="search"
+                class="fc-search-input"
+                placeholder="搜索作品、模型或标签…"
+                aria-label="搜索作品关键词"
+                enterkeyhint="search"
+                @input="onSearchInput"
+              />
+              <button
+                v-if="searchQuery"
+                type="button"
+                class="fc-search-clear"
+                title="清空搜索"
+                aria-label="清空搜索"
+                @click="clearSearch"
+              >
+                ×
+              </button>
+            </div>
+            <button
+              type="button"
+              class="fc-mobile-filter-btn"
+              title="展开筛选"
+              aria-label="展开筛选"
+              :aria-expanded="drawerOpen"
+              @click="openDrawer"
             >
-              <path v-for="d in funnelIcon" :key="d" :d="d" />
-            </svg>
-          </button>
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path v-for="d in funnelIcon" :key="d" :d="d" />
+              </svg>
+              <span class="fc-mobile-filter-label">筛选</span>
+            </button>
+          </div>
         </div>
 
         <div
@@ -1133,36 +1199,36 @@ useSeoMeta({
   justify-content: center;
   gap: 4px;
   padding: 4px 8px;
-  border: 1px solid #e2e2e2;
-  border-radius: 4px;
-  background: #f7f7f7;
-  color: #606060;
-  font-size: 11.5px;
-  font-weight: 700;
+  border: 1px solid rgba(24, 24, 27, 0.09);
+  border-radius: 6px;
+  background: #ffffff;
+  color: #52525b;
+  font-size: 11px;
+  font-weight: 600;
   line-height: 1.2;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .fc-sidebar-collapse:hover {
-  background: #fff0f0;
-  border-color: #fa5c5c;
-  color: #fa5c5c;
+  background: #fff1f2;
+  border-color: rgba(229, 72, 77, 0.35);
+  color: #e5484d;
 }
 
 .fc-rail-btn:hover {
-  background: #f4f4f4;
-  color: #222222;
+  background: #f2f1ed;
+  color: #18181b;
 }
 
 .fc-rail-btn.active {
-  background: #fff0f0;
-  color: #fa5c5c;
+  background: #fff1f2;
+  color: #e5484d;
 }
 
 .fc-rail-expand {
-  border: 1px solid #e2e2e2;
-  background: #f7f7f7;
+  border: 1px solid rgba(24, 24, 27, 0.09);
+  background: #ffffff;
 }
 
 .fc-rail-list {
@@ -1258,48 +1324,68 @@ useSeoMeta({
   justify-content: space-between;
   gap: 8px;
   border: none;
-  border-radius: 3px;
+  border-radius: 6px;
   background: transparent;
-  padding: 6px 8px;
+  padding: 6px 9px;
   font-size: 13px;
-  color: #606060;
+  color: #52525b;
   text-align: left;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .fc-side-item:hover {
-  background: #f4f4f4;
-  color: #222222;
+  background: #eceae4;
+  color: #18181b;
 }
 
 .fc-side-item.active {
-  background: #fff0f0;
-  color: #fa5c5c;
-  font-weight: 700;
+  background: #fff1f2;
+  color: #be123c;
+  font-weight: 600;
 }
 
 .fc-tag-btn {
-  border: 1px solid #e2e2e2;
-  border-radius: 3px;
-  background: #f7f7f7;
-  padding: 2px 7px;
+  border: 1px solid rgba(24, 24, 27, 0.08);
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 3px 8px;
   font-size: 11.5px;
-  color: #606060;
+  color: #52525b;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .fc-tag-btn:hover {
-  border-color: #c9c9c9;
-  color: #222222;
+  border-color: rgba(24, 24, 27, 0.2);
+  color: #18181b;
 }
 
 .fc-tag-btn.active {
-  border-color: #f5c2c2;
-  background: #fdecec;
-  color: #fa5c5c;
-  font-weight: 700;
+  border-color: rgba(229, 72, 77, 0.35);
+  background: #fff1f2;
+  color: #be123c;
+  font-weight: 600;
+}
+
+.fc-active-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid rgba(229, 72, 77, 0.22);
+  border-radius: 999px;
+  background: #fff1f2;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #be123c;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.fc-active-chip:hover {
+  border-color: rgba(229, 72, 77, 0.45);
+  background: #ffe4e6;
 }
 
 .fc-browse-main {
@@ -1321,31 +1407,46 @@ useSeoMeta({
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 10px 12px;
   margin-bottom: 18px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid #dadada;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(24, 24, 27, 0.08);
+}
+
+.fc-sort-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fc-sort-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  min-width: 0;
 }
 
 .fc-sort-tab {
   border: none;
-  border-radius: 3px;
+  border-radius: 6px;
   background: transparent;
-  padding: 5px 10px;
+  padding: 6px 11px;
   font-size: 13px;
-  font-weight: 700;
-  color: #606060;
+  font-weight: 600;
+  color: #52525b;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .fc-sort-tab:hover {
-  background: #eaeaea;
-  color: #222222;
+  background: #eceae4;
+  color: #18181b;
 }
 
 .fc-sort-tab.active {
-  background: #222222;
+  background: #18181b;
   color: #ffffff;
 }
 
@@ -1353,32 +1454,40 @@ useSeoMeta({
   position: relative;
   display: flex;
   align-items: center;
-  margin-left: auto;
   min-width: 0;
-  width: 100%;
-  max-width: 220px;
+  width: 230px;
+}
+
+.fc-search-icon {
+  position: absolute;
+  left: 9px;
+  width: 14px;
+  height: 14px;
+  color: #8a8a93;
+  pointer-events: none;
 }
 
 .fc-search-input {
   width: 100%;
   min-width: 0;
-  height: 30px;
-  padding: 0 26px 0 10px;
-  border: 1px solid #dadada;
-  border-radius: 3px;
+  height: 34px;
+  padding: 0 28px 0 30px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   background: #ffffff;
   font-size: 13px;
-  color: #222222;
+  color: #18181b;
   outline: none;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .fc-search-input::placeholder {
-  color: #9a9a9a;
+  color: #a1a1aa;
 }
 
 .fc-search-input:focus {
-  border-color: #222222;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(229, 72, 77, 0.12);
 }
 
 .fc-search-input::-webkit-search-cancel-button,
@@ -1389,16 +1498,16 @@ useSeoMeta({
 
 .fc-search-clear {
   position: absolute;
-  right: 4px;
+  right: 5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 22px;
   height: 22px;
   border: none;
-  border-radius: 3px;
+  border-radius: 4px;
   background: transparent;
-  color: #858585;
+  color: #8a8a93;
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
@@ -1406,40 +1515,42 @@ useSeoMeta({
 }
 
 .fc-search-clear:hover {
-  background: #eaeaea;
-  color: #222222;
+  background: #f2f1ed;
+  color: #18181b;
 }
 
 .fc-mobile-filter-btn {
   display: none;
-  width: 32px;
-  height: 30px;
+  height: 34px;
   align-items: center;
   justify-content: center;
-  margin-left: auto;
+  gap: 5px;
+  padding: 0 11px;
   flex-shrink: 0;
-  border: 1px solid #dadada;
-  border-radius: 3px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   background: #ffffff;
-  color: #222222;
+  color: #18181b;
+  font-size: 12.5px;
+  font-weight: 600;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .fc-mobile-filter-btn svg {
   display: block;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
 }
 
 .fc-mobile-filter-btn:hover {
-  border-color: #bcbcbc;
-  background: #fafafa;
+  border-color: #c7c4bc;
+  background: #faf9f6;
 }
 
 .fc-work-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
   gap: 18px;
   min-width: 0;
 }
@@ -1461,9 +1572,9 @@ useSeoMeta({
   justify-content: center;
   gap: 8px 10px;
   min-width: 0;
-  margin-top: 24px;
-  padding-top: 16px;
-  border-top: 1px solid #e8e8e8;
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(24, 24, 27, 0.07);
 }
 
 .fc-page-numbers {
@@ -1482,31 +1593,31 @@ useSeoMeta({
   align-items: center;
   justify-content: center;
   padding: 0 10px;
-  border: 1px solid #dadada;
-  border-radius: 3px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   background: #ffffff;
-  color: #444444;
+  color: #52525b;
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .fc-page-btn:hover:not(:disabled) {
-  border-color: #fa5c5c;
-  background: #fff5f5;
-  color: #fa5c5c;
+  border-color: rgba(229, 72, 77, 0.45);
+  background: #fff1f2;
+  color: #be123c;
 }
 
 .fc-page-btn.active {
-  border-color: #fa5c5c;
-  background: #fa5c5c;
+  border-color: #18181b;
+  background: #18181b;
   color: #ffffff;
 }
 
 .fc-page-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
@@ -1520,7 +1631,7 @@ useSeoMeta({
   width: 20px;
   align-items: center;
   justify-content: center;
-  color: #858585;
+  color: #8a8a93;
   font-size: 12px;
 }
 
@@ -1528,87 +1639,7 @@ useSeoMeta({
   flex-basis: 100%;
   text-align: center;
   font-size: 12px;
-  color: #858585;
-}
-
-.fc-work-card {
-  min-width: 0;
-  overflow: visible;
-  text-decoration: none;
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
-}
-
-.fc-work-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
-}
-
-.fc-work-card-no-cover {
-  border-top: 3px solid var(--card-accent, #fa5c5c);
-}
-
-.fc-excerpt-box {
-  min-height: 118px;
-  border-left: 3px solid var(--card-accent, #fa5c5c);
-  border-radius: 0 3px 3px 0;
-  background: #f7f8fa;
-  padding: 10px 11px;
-}
-
-.fc-excerpt-text {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: #3a3f47;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-}
-
-.fc-excerpt-prompt {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
-  font-size: 11.8px;
-  color: #334155;
-}
-
-.fc-cap-icon {
-  display: inline-grid;
-  width: 20px;
-  height: 20px;
-  place-items: center;
-  border: 1px solid #dadada;
-  border-radius: 3px;
-  background: #ffffff;
-  color: #222222;
-  font-size: 11px;
-  line-height: 1;
-}
-
-.fc-cap-play {
-  border-color: #fecaca;
-  background: #fff0f0;
-  color: #fa5c5c;
-}
-
-.fc-cap-doc {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #2563eb;
-}
-
-.fc-cap-compare {
-  border-color: #bbf7d0;
-  background: #f0faf3;
-  color: #16a34a;
-}
-
-.fc-cap-off {
-  opacity: 0.25;
-  filter: grayscale(1);
-  border-color: #e0e0e0;
-  background: #f5f5f5;
-  color: #888888;
+  color: #8a8a93;
 }
 
 .fc-drawer-root {
@@ -1740,6 +1771,15 @@ useSeoMeta({
 }
 
 @media (max-width: 639.98px) {
+  .fc-browse-layout .fc-sidebar-full,
+  .fc-browse-layout .fc-side-rail {
+    display: none;
+  }
+
+  .fc-browse-layout .fc-mobile-filter-btn {
+    display: inline-flex;
+  }
+
   .fc-browse-main {
     padding: 14px 16px 36px;
   }
@@ -1747,13 +1787,19 @@ useSeoMeta({
   .fc-edge-handle {
     display: none;
   }
+
+  .fc-sort-tools {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .fc-search {
+    flex: 1 1 auto;
+    width: auto;
+  }
 }
 
 @media (max-width: 540px) {
-  .fc-search {
-    max-width: 100%;
-  }
-
   .fc-work-grid {
     grid-template-columns: 1fr;
   }

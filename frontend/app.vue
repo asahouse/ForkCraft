@@ -149,11 +149,14 @@ onBeforeUnmount(() => {
           <div v-else ref="menuRoot" class="relative">
             <button
               type="button"
-              class="flex items-center gap-1.5 rounded-[6px] border border-black/[0.09] bg-white px-2.5 py-1.5 text-xs transition-colors hover:bg-[#F7F6F3]"
+              class="flex items-center gap-2 rounded-[6px] border border-black/[0.09] bg-white px-2.5 py-1.5 text-xs transition-colors hover:bg-[#F7F6F3]"
               :aria-expanded="menuOpen"
               aria-haspopup="menu"
               @click="toggleMenu"
             >
+              <span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#18181B] text-[10px] font-bold text-white" aria-hidden="true">
+                {{ (authUser.nickname || 'U').slice(0, 1).toUpperCase() }}
+              </span>
               <span class="max-w-[72px] truncate font-semibold text-[#18181B] sm:max-w-[110px]">{{ authUser.nickname }}</span>
               <span class="fc-badge fc-num hidden bg-[#FEF2F2] text-[#E5484D] sm:inline-flex">{{ authUser.credit_balance }} 积分</span>
               <svg class="h-3 w-3 text-[#8A8A93]" viewBox="0 0 12 12" fill="none" aria-hidden="true">
@@ -265,7 +268,11 @@ onBeforeUnmount(() => {
 
     <footer class="border-t border-black/[0.06] bg-white py-7">
       <div class="mx-auto flex max-w-7xl flex-col gap-3 px-4 text-xs text-[#8A8A93] sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-        <p class="font-medium text-[#52525B]">© 2027 ForkCraft 复刻工坊</p>
+        <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <span class="font-semibold text-[#18181B]">© 2027 ForkCraft 复刻工坊</span>
+          <span class="hidden text-[#D4D2CC] sm:inline" aria-hidden="true">/</span>
+          <span class="text-[#71717A]">AI 对话产物展示与跨模型对比</span>
+        </div>
         <div class="flex flex-wrap items-center gap-5">
           <NuxtLink to="/import" class="transition-colors hover:text-[#18181B]">发布作品</NuxtLink>
           <NuxtLink to="/my" class="transition-colors hover:text-[#18181B]">我的作品</NuxtLink>

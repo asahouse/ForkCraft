@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { validateSandboxUrl } from '~/composables/useReplayStream'
+import { formatModelDisplayName } from '~/utils/models'
 import { buildLineDiff, splitNarrativeAndCode } from '~/utils/studio'
 import type { CompareSlot, DiffRow, SlotStatus } from '~/utils/studio'
 
@@ -39,19 +40,8 @@ const VIEW_TABS: Array<{ key: ViewMode; label: string; hint: string }> = [
   { key: 'text', label: '文字评述', hint: '查看模型输出的方案说明与修改思路' }
 ]
 
-const MODEL_DISPLAY_MAP: Record<string, string> = {
-  'deepseek-ai/DeepSeek-V3': 'DeepSeek-V3',
-  'qwen-max': 'Qwen-Max',
-  'doubao-1-5-pro-32k-250115': 'Doubao-1.5-Pro',
-  'custom-model': '自备模型'
-}
-
 function displayModelName(name: string): string {
-  const raw = (name || '').trim()
-  if (!raw) return '未命名模型'
-  if (MODEL_DISPLAY_MAP[raw]) return MODEL_DISPLAY_MAP[raw]
-  const slashIdx = raw.lastIndexOf('/')
-  return slashIdx >= 0 ? raw.slice(slashIdx + 1) : raw
+  return formatModelDisplayName(name)
 }
 
 const gridClass = computed(() => {
@@ -252,21 +242,21 @@ function diffSign(row: DiffRow): string {
 
 <template>
   <section class="fc-card overflow-hidden">
-    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#E8E8E8] px-4 py-3">
-      <div class="flex flex-wrap items-center gap-2">
-        <h2 class="text-sm font-bold text-[#222222]">并排对比</h2>
-        <div class="flex items-center gap-1 rounded-[3px] bg-[#F4F4F4] p-1" role="tablist" aria-label="对比视图切换">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.07] px-4 py-3">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <h2 class="text-sm font-bold text-[#18181B]">并排对比</h2>
+        <div class="flex items-center gap-1 rounded-[6px] bg-[#F2F1ED] p-1" role="tablist" aria-label="对比视图切换">
           <button
             v-for="tab in VIEW_TABS"
             :key="tab.key"
             type="button"
             role="tab"
             :aria-selected="viewMode === tab.key"
-            class="rounded-[3px] px-3 py-1.5 text-xs font-semibold transition-colors"
+            class="rounded-[5px] px-3 py-1.5 text-xs font-semibold transition-colors"
             :class="
               viewMode === tab.key
-                ? 'bg-white text-[#222222] shadow-sm'
-                : 'text-[#858585] hover:text-[#222222]'
+                ? 'bg-white text-[#18181B] shadow-sm'
+                : 'text-[#71717A] hover:text-[#18181B]'
             "
             @click="viewMode = tab.key"
           >
@@ -274,7 +264,7 @@ function diffSign(row: DiffRow): string {
           </button>
         </div>
       </div>
-      <p class="text-[11px] text-[#858585]">
+      <p class="text-[11px] text-[#8A8A93]">
         {{ VIEW_TABS.find((tab) => tab.key === viewMode)?.hint }}
       </p>
     </div>
@@ -376,21 +366,28 @@ function diffSign(row: DiffRow): string {
             </div>
             <div
               v-else
-              class="relative min-h-[220px] rounded-[3px] border border-[#EDEDED] bg-[#FAFAFA] p-3"
+              class="relative min-h-[220px] rounded-[6px] border border-black/[0.06] bg-[#FAF9F6] p-3.5"
             >
               <pre
                 v-if="slot.content"
-                class="fc-num max-h-[420px] overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-[#333333]"
+                class="fc-num max-h-[420px] overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-[#27272A]"
               >{{ slot.content }}<span
                 v-if="slot.status === 'streaming'"
-                class="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-[#FA5C5C] align-middle"
+                class="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-[#E5484D] align-middle"
               ></span></pre>
-              <p
+              <div
                 v-else
-                class="flex min-h-[180px] items-center justify-center text-center text-xs leading-relaxed text-[#858585]"
+                class="flex min-h-[184px] flex-col items-center justify-center gap-2 text-center"
               >
-                {{ placeholderText(slot) }}
-              </p>
+                <span class="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#8A8A93] shadow-sm" aria-hidden="true">
+                  <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M5 3.5v9L12.5 8 5 3.5z" />
+                  </svg>
+                </span>
+                <p class="max-w-[200px] text-xs leading-relaxed text-[#8A8A93]">
+                  {{ placeholderText(slot) }}
+                </p>
+              </div>
             </div>
             <p v-if="!canRenderPreview(slot) && slot.content" class="mt-2 text-[11px] leading-relaxed text-[#858585]">
               <template v-if="slot.status === 'streaming'">

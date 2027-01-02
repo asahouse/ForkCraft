@@ -100,6 +100,49 @@ export function formatCostCny(value?: number | null): string {
   return `¥${amount.toFixed(3)}`
 }
 
+const MODEL_DISPLAY_OVERRIDES: Record<string, string> = {
+  'deepseek-ai/deepseek-v3': 'DeepSeek-V3',
+  'deepseek-v3': 'DeepSeek-V3',
+  'deepseek-chat': 'DeepSeek-V3',
+  'deepseek-reasoner': 'DeepSeek-R1',
+  'deepseek-r1': 'DeepSeek-R1',
+  'deepseek-ai/deepseek-r1': 'DeepSeek-R1',
+  'qwen-max': 'Qwen-Max',
+  'qwen-max-latest': 'Qwen-Max',
+  'qwen-plus': 'Qwen-Plus',
+  'qwen-turbo': 'Qwen-Turbo',
+  'doubao-1-5-pro-32k-250115': 'Doubao-1.5-Pro',
+  'doubao-1.5-pro': 'Doubao-1.5-Pro',
+  'doubao-pro-32k': 'Doubao-Pro',
+  'claude-3-7-sonnet': 'Claude 3.7 Sonnet',
+  'claude-3-7-sonnet-20250219': 'Claude 3.7 Sonnet',
+  'claude-3-5-sonnet': 'Claude 3.5 Sonnet',
+  'claude-3-5-sonnet-20241022': 'Claude 3.5 Sonnet',
+  'gpt-4o': 'GPT-4o',
+  'gpt-4o-mini': 'GPT-4o Mini',
+  'kimi-k1.5': 'Kimi k1.5',
+  'kimi-k2': 'Kimi k2',
+  'moonshot-v1-8k': 'Moonshot v1',
+  'glm-4-plus': 'GLM-4-Plus',
+  'glm-4': 'GLM-4',
+  'ernie-4.0-8k': '文心 4.0',
+  'custom-model': '自备模型',
+  'byok': '自备模型'
+}
+
+export function formatModelDisplayName(modelName?: string | null): string {
+  const raw = (modelName || '').trim()
+  if (!raw) return '未知模型'
+  const lower = raw.toLowerCase()
+  if (MODEL_DISPLAY_OVERRIDES[lower]) return MODEL_DISPLAY_OVERRIDES[lower]
+  const slashIdx = raw.lastIndexOf('/')
+  const stripped = slashIdx >= 0 ? raw.slice(slashIdx + 1) : raw
+  if (MODEL_DISPLAY_OVERRIDES[stripped.toLowerCase()]) {
+    return MODEL_DISPLAY_OVERRIDES[stripped.toLowerCase()]
+  }
+  return stripped.replace(/-20\d{6}$/, '').replace(/-\d{6}$/, '')
+}
+
 export function buildModelTooltip(modelName?: string | null, cost?: number | null): string {
   const name = (modelName || '').trim() || '未知模型'
   const costText = cost === null || cost === undefined ? '' : formatCostCny(cost)

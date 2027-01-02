@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { extractMarkdownHeadings } from '~/utils/markdown'
+import { formatModelDisplayName } from '~/utils/models'
 
 interface PublicProjectNode {
   id: string
@@ -1359,7 +1360,13 @@ useSeoMeta({
                 :disabled="forking"
                 @click="handleFork"
               >
-                {{ forking ? '正在复刻…' : '复刻并换模型对比' }}
+                <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="5" cy="3.5" r="1.5" />
+                  <circle cx="11" cy="3.5" r="1.5" />
+                  <circle cx="8" cy="12.5" r="1.5" />
+                  <path d="M5 5v1.5a2.5 2.5 0 0 0 2.5 2.5h1A2.5 2.5 0 0 0 11 6.5V5M8 9v2" />
+                </svg>
+                <span>{{ forking ? '正在复刻…' : '复刻并换模型对比' }}</span>
               </button>
               <button
                 type="button"
@@ -1369,8 +1376,11 @@ useSeoMeta({
                 :aria-pressed="favorited"
                 @click="handleToggleFavorite"
               >
+                <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" :fill="favorited ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3.5 2.5h9a1 1 0 0 1 1 1v10.5l-5.5-3.2L2.5 14V3.5a1 1 0 0 1 1-1z" />
+                </svg>
                 <span>{{ favorited ? '已收藏' : '收藏' }}</span>
-                <span v-if="favoriteCount > 0" class="fc-num ml-1">{{ favoriteCount }}</span>
+                <span v-if="favoriteCount > 0" class="fc-num ml-0.5">{{ favoriteCount }}</span>
               </button>
               <span v-if="forkError" class="text-xs text-[#DC2626]">{{ forkError }}</span>
               <span class="inline-flex items-center gap-1.5 text-xs text-[#8A8A93]">
@@ -1404,10 +1414,10 @@ useSeoMeta({
                       class="fc-badge"
                       :class="
                         node.role === 'user'
-                          ? 'border border-[#E2E2E2] bg-[#F7F7F7] text-[#606060]'
+                          ? 'bg-[#F2F1ED] text-[#52525B]'
                           : node.role === 'system'
-                            ? 'border border-[#D5DCE6] bg-[#F1F5F9] text-[#475569]'
-                            : 'bg-[#FA5C5C] text-white'
+                            ? 'bg-[#EEF2F6] text-[#475569]'
+                            : 'bg-[#FFF1F2] text-[#BE123C]'
                       "
                     >
                       {{ node.role === 'user' ? '我' : node.role === 'assistant' ? '模型回复' : 'System Prompt' }}
@@ -1524,13 +1534,14 @@ useSeoMeta({
                 <dt>作品标签</dt>
                 <dd>
                   <div class="flex flex-wrap items-center gap-1.5">
-                    <span
+                    <NuxtLink
                       v-for="tag in project.tags"
                       :key="tag"
-                      class="inline-flex items-center rounded-[3px] bg-[#F4F4F4] px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-[#606060]"
+                      :to="{ path: '/', query: { tag } }"
+                      class="inline-flex items-center rounded-[5px] bg-[#F2F1ED] px-2 py-0.5 text-[11px] font-medium leading-tight text-[#52525B] transition-colors hover:bg-[#FFF1F2] hover:text-[#BE123C]"
                     >
                       #{{ tag }}
-                    </span>
+                    </NuxtLink>
                   </div>
                 </dd>
               </div>
@@ -1605,10 +1616,12 @@ useSeoMeta({
                 :key="`${item.model_name}-${item.filing_no}`"
                 class="fc-subpanel px-3 py-2.5"
               >
-                <div class="flex items-start gap-2">
+                <div class="flex items-start gap-2.5">
                   <ModelCostBadge :model-name="item.model_name" :show-cost="false" />
                   <div class="min-w-0">
-                    <p class="break-all text-xs font-semibold text-[#18181B]">{{ item.model_name }}</p>
+                    <p class="truncate text-xs font-semibold text-[#18181B]" :title="item.model_name">
+                      {{ formatModelDisplayName(item.model_name) }}
+                    </p>
                     <p class="mt-0.5 text-[11px] text-[#71717A]">
                       {{ item.filing_no && !item.filing_no.includes('依法合规') ? item.filing_no : '由对应上游模型服务商提供' }}
                     </p>
@@ -1618,46 +1631,50 @@ useSeoMeta({
             </ul>
           </section>
 
-          <section class="fc-card p-4">
-            <h2 class="text-sm font-extrabold text-[#222222]">举报入口</h2>
-            <p class="mt-1 text-[11.5px] leading-relaxed text-[#858585]">
-              如发现侵权、违规或泄露隐私内容，欢迎及时反馈，我们会尽快核查处理。
-            </p>
+          <div class="px-1 pt-1">
             <button
               type="button"
-              class="fc-btn fc-btn-secondary mt-3 w-full px-3 py-1.5 text-xs"
+              class="inline-flex items-center gap-1.5 text-xs text-[#8A8A93] transition-colors hover:text-[#18181B]"
               :aria-expanded="reportOpen"
               @click="reportOpen = !reportOpen"
             >
-              {{ reportOpen ? '收起举报表单' : '举报该作品' }}
+              <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 2.5v11M3 3.5h8.5l-1.5 3 1.5 3H3" />
+              </svg>
+              <span>{{ reportOpen ? '收起举报表单' : '反馈侵权或违规内容' }}</span>
             </button>
 
-            <div v-if="reportOpen" class="mt-3 space-y-2.5 border-t border-[#E8E8E8] pt-3">
-              <div>
-                <label for="report-reason" class="block text-[11.5px] font-bold text-[#606060]">举报类型</label>
-                <select id="report-reason" v-model="reportReason" class="fc-input mt-1 w-full text-xs">
-                  <option v-for="reason in reportReasons" :key="reason" :value="reason">{{ reason }}</option>
-                </select>
+            <section v-if="reportOpen" class="fc-card mt-2.5 p-4">
+              <p class="text-[11.5px] leading-relaxed text-[#71717A]">
+                如发现侵权、违规或泄露隐私内容，欢迎及时反馈，我们会尽快核查处理。
+              </p>
+              <div class="mt-3 space-y-2.5">
+                <div>
+                  <label for="report-reason" class="block text-[11.5px] font-semibold text-[#52525B]">举报类型</label>
+                  <select id="report-reason" v-model="reportReason" class="fc-input mt-1 w-full text-xs">
+                    <option v-for="reason in reportReasons" :key="reason" :value="reason">{{ reason }}</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="report-detail" class="block text-[11.5px] font-semibold text-[#52525B]">补充说明</label>
+                  <textarea
+                    id="report-detail"
+                    v-model="reportDetail"
+                    rows="3"
+                    maxlength="500"
+                    class="fc-input mt-1 w-full text-xs"
+                    placeholder="请描述具体问题，便于我们快速定位"
+                  ></textarea>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <a :href="reportMailto" class="fc-btn fc-btn-primary px-3 py-1.5 text-xs">发送举报邮件</a>
+                  <button type="button" class="fc-btn fc-btn-secondary px-3 py-1.5 text-xs" @click="copyReportLink">
+                    {{ copiedReportLink ? '链接已复制' : '复制作品链接' }}
+                  </button>
+                </div>
               </div>
-              <div>
-                <label for="report-detail" class="block text-[11.5px] font-bold text-[#606060]">补充说明</label>
-                <textarea
-                  id="report-detail"
-                  v-model="reportDetail"
-                  rows="3"
-                  maxlength="500"
-                  class="fc-input mt-1 w-full text-xs"
-                  placeholder="请描述具体问题，便于我们快速定位"
-                ></textarea>
-              </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <a :href="reportMailto" class="fc-btn fc-btn-primary px-3 py-1.5 text-xs">发送举报邮件</a>
-                <button type="button" class="fc-btn fc-btn-secondary px-3 py-1.5 text-xs" @click="copyReportLink">
-                  {{ copiedReportLink ? '链接已复制' : '复制作品链接' }}
-                </button>
-              </div>
-            </div>
-          </section>
+            </section>
+          </div>
         </aside>
       </div>
     </div>
@@ -1677,15 +1694,15 @@ useSeoMeta({
 .fc-detail-backdrop {
   min-height: calc(100vh - 54px);
   background: var(--bg);
-  padding: 20px 16px 48px;
+  padding: 20px 24px 48px;
 }
 
 .fc-detail-sheet {
-  max-width: 1120px;
+  max-width: 1216px;
   margin: 0 auto;
   overflow: hidden;
   border: 1px solid rgba(24, 24, 27, 0.08);
-  border-radius: 8px;
+  border-radius: 10px;
   background: #ffffff;
   box-shadow: var(--shadow-card);
 }
@@ -1706,37 +1723,37 @@ useSeoMeta({
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 16px;
-  border-bottom: 1px solid #e8e8e8;
-  background: #fafafa;
+  padding: 11px 20px;
+  border-bottom: 1px solid rgba(24, 24, 27, 0.07);
+  background: #faf9f6;
 }
 
 .embed-panel {
-  padding: 10px 16px;
-  border-bottom: 1px solid #e8e8e8;
-  background: #f7f8fa;
+  padding: 12px 20px;
+  border-bottom: 1px solid rgba(24, 24, 27, 0.07);
+  background: #f7f6f3;
 }
 
 .favorite-btn-active {
-  border-color: #fa5c5c;
-  background: #fff0f0;
-  color: #fa5c5c;
+  border-color: rgba(229, 72, 77, 0.4);
+  background: #fff1f2;
+  color: #be123c;
 }
 
 .favorite-btn-active:hover {
-  border-color: #fa5c5c;
-  background: #ffe6e6;
-  color: #e64545;
+  border-color: rgba(229, 72, 77, 0.6);
+  background: #ffe4e6;
+  color: #9f1239;
 }
 
 .detail-stage {
-  border-bottom: 1px solid #e8e8e8;
-  background: #f7f7f7;
+  border-bottom: 1px solid rgba(24, 24, 27, 0.07);
+  background: #f7f6f3;
 }
 
 .detail-stage:fullscreen {
   overflow: auto;
-  background: #f7f7f7;
+  background: #f7f6f3;
 }
 
 .detail-stage :deep(.fc-sandbox) {
@@ -1749,9 +1766,9 @@ useSeoMeta({
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  border-top: 1px solid #e8e8e8;
+  border-top: 1px solid rgba(24, 24, 27, 0.07);
   background: #ffffff;
-  padding: 9px 14px;
+  padding: 10px 20px;
 }
 
 .rich-artifact-card {
@@ -1759,20 +1776,21 @@ useSeoMeta({
   width: 100%;
   align-items: center;
   gap: 12px;
-  border-radius: 4px;
-  border: 1px solid #e0e0e0;
+  margin-top: 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(24, 24, 27, 0.08);
   padding: 12px 14px;
   cursor: pointer;
-  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
 }
 
 .rich-artifact-card:hover {
   transform: translateY(-1px);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--shadow-card);
 }
 
 .rich-artifact-html {
-  background: #fff7ed;
+  background: #fff8f1;
   border-color: #fed7aa;
   color: #9a3412;
 }
@@ -1782,13 +1800,13 @@ useSeoMeta({
 }
 
 .rich-artifact-md {
-  background: #eff6ff;
-  border-color: #bfdbfe;
-  color: #1e40af;
+  background: #f5f7fb;
+  border-color: #cbd5e1;
+  color: #1e3a5f;
 }
 
 .rich-artifact-md:hover {
-  border-color: #60a5fa;
+  border-color: #94a3b8;
 }
 
 .rich-artifact-icon {
@@ -1798,11 +1816,11 @@ useSeoMeta({
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.9);
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(24, 24, 27, 0.08);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
 }
 
@@ -1810,26 +1828,26 @@ useSeoMeta({
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  border: 1px solid #dadada;
-  border-radius: 3px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   background: #ffffff;
-  padding: 3px 8px;
+  padding: 4px 9px;
   font-size: 11.5px;
-  color: #606060;
+  color: #52525b;
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
 
 .version-pill:hover {
-  border-color: #bcbcbc;
-  color: #222222;
+  border-color: #c7c4bc;
+  color: #18181b;
 }
 
 .version-pill.active {
-  border-color: #f5b5b5;
-  background: #fff9f9;
-  color: #fa5c5c;
-  font-weight: 700;
+  border-color: rgba(229, 72, 77, 0.4);
+  background: #fff1f2;
+  color: #be123c;
+  font-weight: 600;
 }
 
 .report-toc-mobile {
@@ -1841,32 +1859,32 @@ useSeoMeta({
 
 .report-stage {
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
-  gap: 24px;
-  padding: 24px 28px 28px;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 28px;
+  padding: 28px 32px 32px;
   background: #ffffff;
 }
 
 .report-toc {
   align-self: start;
   position: sticky;
-  top: 68px;
-  border-left: 2px solid #e8e8e8;
-  padding-left: 12px;
+  top: 72px;
+  border-left: 2px solid rgba(24, 24, 27, 0.08);
+  padding-left: 14px;
 }
 
 .report-toc-title {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.04em;
-  color: #858585;
+  color: #8a8a93;
 }
 
 .report-toc-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1874,76 +1892,78 @@ useSeoMeta({
 
 .report-toc-link {
   display: block;
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.45;
-  color: #606060;
+  color: #52525b;
   text-decoration: none;
+  transition: color 0.15s ease;
 }
 
 .report-toc-link:hover {
-  color: #fa5c5c;
+  color: #e5484d;
 }
 
 .report-body {
   min-width: 0;
-  max-width: 720px;
+  max-width: 740px;
 }
 
 .detail-content {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
-  gap: 28px;
-  padding: 24px 28px 32px;
+  grid-template-columns: minmax(0, 1fr) 296px;
+  gap: 32px;
+  padding: 28px 32px 36px;
 }
 
 .detail-main-head {
-  padding-bottom: 18px;
-  border-bottom: 1px solid #e8e8e8;
+  padding-bottom: 20px;
+  border-bottom: 1px solid rgba(24, 24, 27, 0.07);
 }
 
 .turn-card {
-  border: 1px solid #e8e8e8;
-  border-radius: 3px;
+  border: 1px solid rgba(24, 24, 27, 0.08);
+  border-radius: 8px;
   background: #ffffff;
-  padding: 12px 14px;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  padding: 14px 16px;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .turn-card-user {
-  background: #fafafa;
+  background: #faf9f6;
 }
 
 .turn-card-active {
-  border-color: #f5b5b5;
-  background: #fff9f9;
+  border-color: rgba(229, 72, 77, 0.35);
+  background: #fffdfd;
+  box-shadow: 0 0 0 1px rgba(229, 72, 77, 0.12);
 }
 
 .turn-content {
-  margin: 8px 0 0;
+  margin: 10px 0 0;
   white-space: pre-wrap;
   word-break: break-word;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #333333;
+  font-size: 13.5px;
+  line-height: 1.72;
+  color: #27272a;
 }
 
 .turn-reasoning {
-  margin-top: 8px;
-  border-radius: 3px;
-  background: #f7f8fa;
-  padding: 6px 9px;
-  font-size: 11.5px;
-  color: #606060;
+  margin-top: 10px;
+  border-radius: 6px;
+  background: #f7f6f3;
+  padding: 7px 10px;
+  font-size: 12px;
+  color: #52525b;
 }
 
 .turn-reasoning summary {
   cursor: pointer;
-  font-weight: 700;
-  color: #606060;
+  font-weight: 600;
+  color: #52525b;
 }
 
 .turn-reasoning[open] summary {
-  margin-bottom: 2px;
+  margin-bottom: 4px;
 }
 
 .turn-card footer {
@@ -1952,25 +1972,26 @@ useSeoMeta({
 
 .turn-artifact-btn {
   margin-left: auto;
-  border: 1px solid #dadada;
-  border-radius: 3px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   background: #ffffff;
-  padding: 2px 8px;
+  padding: 3px 9px;
   font-size: 11px;
   font-weight: 600;
-  color: #606060;
+  color: #52525b;
   cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 
 .turn-artifact-btn:hover {
-  border-color: #bcbcbc;
-  color: #222222;
+  border-color: #c7c4bc;
+  color: #18181b;
 }
 
 .turn-artifact-btn.active {
-  border-color: #f5b5b5;
-  background: #fff0f0;
-  color: #fa5c5c;
+  border-color: rgba(229, 72, 77, 0.35);
+  background: #fff1f2;
+  color: #be123c;
 }
 
 .turn-artifact-btn:disabled {
@@ -1989,8 +2010,8 @@ useSeoMeta({
   grid-template-columns: 72px minmax(0, 1fr);
   gap: 8px;
   align-items: start;
-  padding: 7px 0;
-  border-bottom: 1px solid #efefef;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(24, 24, 27, 0.05);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -2000,12 +2021,12 @@ useSeoMeta({
 }
 
 .meta-row dt {
-  color: #858585;
+  color: #8a8a93;
 }
 
 .meta-row dd {
   margin: 0;
-  color: #222222;
+  color: #18181b;
   font-weight: 600;
 }
 

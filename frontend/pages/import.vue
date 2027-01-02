@@ -251,15 +251,16 @@ function isStepUnlocked(step: StepId): boolean {
 }
 
 function stepButtonClass(step: StepId): string {
-  if (step === currentStep.value) return 'border-[#FA5C5C] bg-[#FFF5F5] text-[#222222]'
-  if (!isStepUnlocked(step)) return 'border-[#ECECEC] bg-[#FAFAFA] text-[#A3A3A3] cursor-not-allowed'
-  return 'border-[#E0E0E0] bg-white text-[#222222] hover:border-[#BDBDBD] hover:bg-[#FAFAFA]'
+  if (step === currentStep.value) return 'border-[#E5484D] bg-[#FFF5F5] text-[#18181B] ring-1 ring-[#E5484D]/15'
+  if (!isStepUnlocked(step)) return 'border-black/[0.06] bg-[#FAF9F6] text-[#A1A1AA] cursor-not-allowed'
+  return 'border-black/[0.09] bg-white text-[#18181B] hover:border-black/[0.2] hover:bg-[#FAF9F6]'
 }
 
 function stepIndexClass(step: StepId): string {
-  if (step === currentStep.value) return 'bg-[#FA5C5C] text-white'
-  if (!isStepUnlocked(step)) return 'bg-[#ECECEC] text-[#A3A3A3]'
-  return 'bg-[#F2F2F2] text-[#606060]'
+  if (step === currentStep.value) return 'bg-[#E5484D] text-white'
+  if (step < currentStep.value && isStepUnlocked(step)) return 'bg-[#ECFDF5] text-[#15803D]'
+  if (!isStepUnlocked(step)) return 'bg-[#F2F1ED] text-[#A1A1AA]'
+  return 'bg-[#F2F1ED] text-[#52525B]'
 }
 
 async function scrollToPageTop() {
@@ -507,7 +508,7 @@ onMounted(() => {
         <li v-for="step in steps" :key="step.id" class="min-w-0">
           <button
             type="button"
-            class="flex h-full w-full min-w-0 flex-col items-start gap-1 rounded-[3px] border px-2 py-2 text-left transition-colors sm:flex-row sm:items-center sm:gap-2 sm:px-3 sm:py-2.5"
+            class="flex h-full w-full min-w-0 flex-col items-start gap-1.5 rounded-[8px] border px-3 py-2.5 text-left transition-all sm:flex-row sm:items-center sm:gap-2.5 sm:px-3.5 sm:py-3"
             :class="stepButtonClass(step.id)"
             :disabled="!isStepUnlocked(step.id)"
             :aria-current="currentStep === step.id ? 'step' : undefined"

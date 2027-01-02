@@ -495,7 +495,7 @@ onMounted(async () => {
 
     <button
       type="button"
-      class="mb-3 flex w-full items-center justify-between gap-2 rounded-[3px] border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2 text-xs font-semibold text-[#606060] transition-colors hover:bg-[#F4F4F4] lg:hidden"
+      class="mb-3 flex w-full items-center justify-between gap-2 rounded-[6px] border border-black/[0.08] bg-white px-3.5 py-2.5 text-xs font-semibold text-[#52525B] transition-colors hover:bg-[#FAF9F6] lg:hidden"
       :aria-expanded="prunerOpen"
       @click="prunerOpen = !prunerOpen"
     >
@@ -524,55 +524,24 @@ onMounted(async () => {
       </div>
 
       <div class="min-w-0 space-y-4">
-        <section class="fc-card p-4">
-          <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="text-xs font-bold text-[#606060]">选择模型（最多 3 个）：</span>
-              <button
-                v-for="opt in MODEL_OPTIONS"
-                :key="opt.id"
-                type="button"
-                class="fc-btn fc-btn-sm"
-                :class="selectedModelIds.includes(opt.id) ? '!border-[#E5484D] !bg-[#FFF1F2] !text-[#E5484D]' : 'fc-btn-secondary'"
-                :disabled="replay.isStreaming.value"
-                @click="toggleModel(opt.id)"
-              >
-                <ModelCostBadge :model-name="opt.model_name" />
-                <span>{{ opt.label }}</span>
-              </button>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2">
-              <select
-                v-model="billingMode"
-                class="fc-select !w-auto !py-1.5 text-xs"
-                :disabled="replay.isStreaming.value"
-                aria-label="选择计费方式"
-              >
-                <option value="credits">使用余额积分</option>
-                <option value="byok">使用我的 API Key{{ byokSaved ? '（已配置）' : '（未配置）' }}</option>
-              </select>
-
-              <button
-                v-if="!replay.isStreaming.value"
-                type="button"
-                class="fc-btn fc-btn-primary fc-btn-sm px-4"
-                @click="runCompare"
-              >
-                开始对比
-              </button>
-              <button
-                v-else
-                type="button"
-                class="fc-btn fc-btn-sm !border-[#DC2626] !bg-[#DC2626] !text-white"
-                @click="stopCompare"
-              >
-                停止生成
-              </button>
-            </div>
+        <section class="fc-card p-4 sm:p-5">
+          <div class="mb-3.5 flex flex-wrap items-center gap-2">
+            <span class="mr-1 text-xs font-semibold text-[#52525B]">选择模型（最多 3 个）</span>
+            <button
+              v-for="opt in MODEL_OPTIONS"
+              :key="opt.id"
+              type="button"
+              class="fc-btn fc-btn-sm"
+              :class="selectedModelIds.includes(opt.id) ? '!border-[#E5484D] !bg-[#FFF5F5] !text-[#BE123C] ring-1 ring-[#E5484D]/20' : 'fc-btn-secondary'"
+              :disabled="replay.isStreaming.value"
+              @click="toggleModel(opt.id)"
+            >
+              <ModelCostBadge :model-name="opt.model_name" />
+              <span>{{ opt.label }}</span>
+            </button>
           </div>
 
-          <div class="fc-subpanel mb-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[11px]">
+          <div class="fc-subpanel mb-3.5 flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[11px]">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="font-semibold text-[#52525B]">上下文范围</span>
               <button
@@ -614,6 +583,40 @@ onMounted(async () => {
             placeholder="输入想让多个模型同时执行的提示词…"
             :disabled="replay.isStreaming.value"
           ></textarea>
+
+          <div class="mt-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-black/[0.06] pt-3.5">
+            <p class="text-[11.5px] text-[#8A8A93]">
+              已选 <strong class="fc-num text-[#18181B]">{{ selectedModelIds.length }}</strong> 个模型并发运行，结果将在下方并排呈现
+            </p>
+            <div class="flex flex-wrap items-center gap-2">
+              <select
+                v-model="billingMode"
+                class="fc-select !w-auto !py-1.5 text-xs"
+                :disabled="replay.isStreaming.value"
+                aria-label="选择计费方式"
+              >
+                <option value="credits">使用余额积分</option>
+                <option value="byok">使用我的 API Key{{ byokSaved ? '（已配置）' : '（未配置）' }}</option>
+              </select>
+
+              <button
+                v-if="!replay.isStreaming.value"
+                type="button"
+                class="fc-btn fc-btn-primary fc-btn-sm px-4 py-1.5"
+                @click="runCompare"
+              >
+                开始对比
+              </button>
+              <button
+                v-else
+                type="button"
+                class="fc-btn fc-btn-sm !border-[#DC2626] !bg-[#DC2626] !text-white px-4 py-1.5"
+                @click="stopCompare"
+              >
+                停止生成
+              </button>
+            </div>
+          </div>
         </section>
 
         <CompareGrid :slots="slots" :sandbox-origin="sandboxOrigin" />

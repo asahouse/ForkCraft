@@ -120,6 +120,13 @@ function formatNumber(n?: number) {
     </div>
 
     <template v-else-if="profile">
+      <div>
+        <NuxtLink to="/" class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#52525B] transition-colors hover:text-[#18181B]">
+          <span aria-hidden="true">←</span>
+          <span>发现作品</span>
+        </NuxtLink>
+      </div>
+
       <section class="fc-card creator-hero">
         <div class="creator-identity">
           <div class="creator-avatar" aria-hidden="true">{{ (profile.nickname || '?').slice(0, 1).toUpperCase() }}</div>
@@ -197,6 +204,7 @@ function formatNumber(n?: number) {
   justify-content: space-between;
   gap: 20px 32px;
   padding: 24px 28px;
+  background: linear-gradient(180deg, #faf9f6 0%, #ffffff 65%);
 }
 
 .creator-identity {
@@ -208,8 +216,8 @@ function formatNumber(n?: number) {
 
 .creator-avatar {
   display: inline-flex;
-  width: 52px;
-  height: 52px;
+  width: 54px;
+  height: 54px;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
@@ -218,17 +226,26 @@ function formatNumber(n?: number) {
   color: #ffffff;
   font-size: 20px;
   font-weight: 700;
+  box-shadow: 0 2px 8px rgba(24, 24, 27, 0.14);
 }
 
 .creator-kpis {
   display: flex;
   flex-wrap: wrap;
-  gap: 28px;
+  align-items: center;
+  gap: 16px 0;
   margin: 0;
 }
 
 .creator-kpi {
-  min-width: 72px;
+  min-width: 84px;
+  padding: 0 20px;
+  border-left: 1px solid rgba(24, 24, 27, 0.08);
+}
+
+.creator-kpi:first-child {
+  padding-left: 0;
+  border-left: none;
 }
 
 .creator-kpi dt {

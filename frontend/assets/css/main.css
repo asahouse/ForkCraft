@@ -98,12 +98,12 @@
 
 .fc-input:focus {
   border-color: var(--brand);
-  box-shadow: 0 0 0 2px rgba(250, 92, 92, 0.12);
+  box-shadow: 0 0 0 3px rgba(229, 72, 77, 0.14);
 }
 
 .fc-input:disabled {
-  background: #F5F5F5;
-  color: #999999;
+  background: var(--surface-sub);
+  color: var(--ink-muted);
   cursor: not-allowed;
 }
 
@@ -121,37 +121,37 @@ select.fc-input {
   width: 100%;
   min-height: 96px;
   resize: vertical;
-  padding: 8px 12px;
+  padding: 9px 12px;
   font-size: 13px;
-  line-height: 1.6;
-  color: #222222;
-  background: #ffffff;
-  border: 1px solid #d4d4d4;
-  border-radius: 3px;
+  line-height: 1.65;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .fc-textarea::placeholder {
-  color: #A3A3A3;
+  color: #A1A1AA;
 }
 
 .fc-textarea:focus {
-  border-color: #fa5c5c;
-  box-shadow: 0 0 0 2px rgba(250, 92, 92, 0.15);
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(229, 72, 77, 0.14);
 }
 
 .fc-textarea:disabled {
-  background: #F5F5F5;
-  color: #999999;
+  background: var(--surface-sub);
+  color: var(--ink-muted);
   cursor: not-allowed;
 }
 
 .fc-select {
-  border: 1px solid #d4d4d4;
-  border-radius: 3px;
-  background: #ffffff;
-  color: #222222;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
   padding: 6px 10px;
   font-size: 13px;
   line-height: 1.4;
@@ -161,13 +161,13 @@ select.fc-input {
 }
 
 .fc-select:focus {
-  border-color: #fa5c5c;
-  box-shadow: 0 0 0 2px rgba(250, 92, 92, 0.15);
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(229, 72, 77, 0.14);
 }
 
 .fc-select:disabled {
-  background: #F5F5F5;
-  color: #999999;
+  background: var(--surface-sub);
+  color: var(--ink-muted);
   cursor: not-allowed;
 }
 
@@ -184,12 +184,16 @@ select.fc-input {
   line-height: 1.4;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+}
+
+.fc-btn:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .fc-btn-sm {
   gap: 4px;
-  padding: 4px 10px;
+  padding: 5px 10px;
   font-size: 12px;
   line-height: 1.4;
 }
@@ -198,22 +202,25 @@ select.fc-input {
 .fc-input:focus-visible,
 a:focus-visible,
 button:focus-visible {
-  outline: 2px solid rgba(250, 92, 92, 0.5);
+  outline: 2px solid rgba(229, 72, 77, 0.45);
   outline-offset: 2px;
 }
 
 .fc-btn-primary {
   background: var(--brand);
   color: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(229, 72, 77, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 .fc-btn-primary:hover:not(:disabled) {
   background: var(--brand-hover);
+  box-shadow: 0 2px 6px rgba(229, 72, 77, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 .fc-btn-primary:disabled {
-  background: #F7B4B4;
+  background: #F4A3A6;
   color: #FFFFFF;
+  box-shadow: none;
   cursor: not-allowed;
 }
 
@@ -221,16 +228,18 @@ button:focus-visible {
   background: var(--surface);
   border-color: var(--border);
   color: var(--ink);
+  box-shadow: 0 1px 1px rgba(24, 24, 27, 0.03);
 }
 
 .fc-btn-secondary:hover:not(:disabled) {
-  background: #FAFAFA;
-  border-color: #BCBCBC;
+  background: #FAF9F6;
+  border-color: #C7C4BC;
 }
 
 .fc-btn-secondary:disabled {
-  color: #A3A3A3;
-  background: #F7F7F7;
+  color: #A1A1AA;
+  background: var(--surface-sub);
+  box-shadow: none;
   cursor: not-allowed;
 }
 
@@ -240,7 +249,7 @@ button:focus-visible {
 }
 
 .fc-btn-ghost:hover:not(:disabled) {
-  background: #F2F2F2;
+  background: var(--surface-sub);
   color: var(--ink);
 }
 

@@ -747,7 +747,7 @@ function useSample() {
     <div
       role="tablist"
       aria-label="导入来源方式"
-      class="grid grid-cols-3 gap-1 rounded-[6px] border border-[#E8E8E8] bg-[#F7F7F7] p-1"
+      class="grid grid-cols-3 gap-1 rounded-[8px] bg-[#F2F1ED] p-1"
     >
       <button
         v-for="(mode, index) in modes"
@@ -758,10 +758,10 @@ function useSample() {
         :aria-selected="activeMode === mode.id"
         :aria-controls="`import-panel-${mode.id}`"
         :tabindex="activeMode === mode.id ? 0 : -1"
-        class="min-w-0 rounded-[4px] px-2 py-2 text-xs font-semibold transition-colors"
+        class="min-w-0 rounded-[6px] px-2 py-2 text-xs font-semibold transition-all"
         :class="activeMode === mode.id
-          ? 'bg-white text-[#222222] shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
-          : 'text-[#606060] hover:text-[#222222]'"
+          ? 'bg-white text-[#18181B] shadow-sm'
+          : 'text-[#52525B] hover:text-[#18181B]'"
         @click="switchMode(mode.id)"
         @keydown="onTabKeydown($event, index)"
       >
@@ -780,10 +780,10 @@ function useSample() {
         role="button"
         tabindex="0"
         :aria-label="isDragging ? '松开鼠标导入文件' : '拖拽对话导出文件到这里，或点击选择文件'"
-        class="flex min-h-[250px] cursor-pointer flex-col items-center justify-center gap-4 rounded-[6px] border-2 border-dashed px-4 py-8 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[rgba(250,92,92,0.5)]"
+        class="flex min-h-[250px] cursor-pointer flex-col items-center justify-center gap-4 rounded-[8px] border-2 border-dashed px-4 py-8 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[rgba(229,72,77,0.45)]"
         :class="isDragging
-          ? 'border-[#FA5C5C] bg-[#FFF5F5]'
-          : 'border-[#D4D4D4] bg-[#FAFAFA] hover:border-[#FA5C5C]/60 hover:bg-[#FFF9F9]'"
+          ? 'border-[#E5484D] bg-[#FFF5F5]'
+          : 'border-[#DCDAD4] bg-[#FAF9F6] hover:border-[#E5484D]/55 hover:bg-[#FFF9F9]'"
         @click="triggerFilePicker"
         @keydown="onDropzoneKeydown"
         @dragenter="onDragEnter"
@@ -791,7 +791,7 @@ function useSample() {
         @dragleave="onDragLeave"
         @drop="onDrop"
       >
-        <div class="flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[#FFF0F0] text-[#FA5C5C]">
+        <div class="flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[#FFF1F2] text-[#E5484D]">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
             <path d="M14 3v5h5" />
@@ -800,7 +800,7 @@ function useSample() {
           </svg>
         </div>
 
-        <p class="max-w-[520px] text-sm font-medium leading-relaxed text-[#222222] sm:text-base">
+        <p class="max-w-[520px] text-sm font-medium leading-relaxed text-[#18181B] sm:text-base">
           {{ isDragging ? '松开鼠标，立即在本地智能识别' : '拖拽对话导出文件到这里，或点击选择文件' }}
         </p>
 
@@ -808,9 +808,9 @@ function useSample() {
           <span
             v-for="item in formatHints"
             :key="item.ext"
-            class="inline-flex items-center gap-1.5 rounded-full border border-[#E8E8E8] bg-white px-2.5 py-1 text-[11px] leading-none text-[#606060]"
+            class="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-2.5 py-1 text-[11px] leading-none text-[#52525B]"
           >
-            <code class="font-mono text-[11px] font-semibold text-[#FA5C5C]">{{ item.ext }}</code>
+            <code class="font-mono text-[11px] font-semibold text-[#E5484D]">{{ item.ext }}</code>
             <span>{{ item.label }}</span>
           </span>
         </div>
@@ -838,7 +838,7 @@ function useSample() {
       class="mt-4 min-w-0"
     >
       <div class="flex flex-col gap-2 sm:flex-row sm:items-start">
-        <div class="flex min-w-0 flex-1 items-start gap-2 rounded-[3px] border border-[#D4D4D4] bg-white px-2.5 py-2 focus-within:border-[#FA5C5C] focus-within:ring-2 focus-within:ring-[rgba(250,92,92,0.12)]">
+        <div class="flex min-w-0 flex-1 items-start gap-2 rounded-[6px] border border-[#DCDAD4] bg-white px-2.5 py-2 focus-within:border-[#E5484D] focus-within:ring-2 focus-within:ring-[rgba(229,72,77,0.14)]">
           <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center">
             <img
               v-if="linkRecognition.platform"
