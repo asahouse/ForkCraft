@@ -25,7 +25,9 @@ interface FavoriteProject {
   tags?: string[]
   visibility?: string
   summary?: string
+  primary_model?: string
   model_name?: string
+  author_name?: string
   owner_name?: string
   updated_at?: string
   created_at?: string
@@ -320,17 +322,37 @@ onMounted(async () => {
         <h1 class="text-2xl font-bold tracking-tight text-[#18181B]">我的作品</h1>
         <InfoHint text="管理公开作品、仅链接可见页面、私密草稿与收藏列表。" />
       </div>
+      <NuxtLink
+        v-if="authUser"
+        :to="`/u/${encodeURIComponent(authUser.id)}`"
+        class="fc-btn fc-btn-secondary fc-btn-sm"
+      >
+        查看我的公开主页 →
+      </NuxtLink>
+    </div>
+
+    <div v-if="!authLoaded" class="fc-card p-8 text-center text-xs text-[#8A8A93]">
+      正在确认登录状态…
     </div>
 
     <div
-      v-if="authLoaded && !authUser"
+      v-else-if="!authUser"
       class="fc-card mx-auto max-w-md p-8 text-center"
     >
       <p class="text-sm font-semibold text-[#18181B]">登录后管理你的作品与收藏</p>
-      <p class="mt-1.5 text-xs text-[#71717A]">上传的对话默认私密保存，随时可编辑或公开。</p>
-      <button type="button" class="fc-btn fc-btn-primary mt-5 px-5 py-2 text-xs" @click="openAuthModal">
-        登录 / 注册
-      </button>
+      <p class="mt-1.5 text-xs leading-relaxed text-[#71717A]">上传的对话默认私密保存，随时可编辑、换模型对比或公开分享。</p>
+      <div class="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+        <button
+          type="button"
+          class="fc-btn fc-btn-primary px-5 py-2 text-xs"
+          @click="openAuthModal({ reason: '登录后即可管理你的私密草稿、公开作品与收藏列表。' })"
+        >
+          登录 / 注册
+        </button>
+        <NuxtLink to="/" class="fc-btn fc-btn-secondary px-4 py-2 text-xs">
+          先逛发现页
+        </NuxtLink>
+      </div>
     </div>
 
     <template v-else>
@@ -417,10 +439,12 @@ onMounted(async () => {
                 #{{ tag }}
               </span>
             </div>
-            <div class="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-[#858585]">
-              <ModelCostBadge :model-name="proj.model_name || '未标注模型'" :show-cost="false" />
-              <span v-if="proj.owner_name">作者：{{ proj.owner_name }}</span>
-              <span v-if="proj.updated_at" class="fc-num">更新于 {{ formatDate(proj.updated_at) }}</span>
+            <div class="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-[#8A8A93]">
+              <ModelCostBadge :model-name="proj.primary_model || proj.model_name || '未标注模型'" :show-cost="false" />
+              <span v-if="proj.author_name || proj.owner_name">作者：{{ proj.author_name || proj.owner_name }}</span>
+              <span v-if="proj.updated_at || proj.created_at" class="fc-num">
+                {{ formatDate(proj.updated_at || proj.created_at || '') }}
+              </span>
             </div>
           </div>
           <div class="flex min-w-0 flex-wrap items-center gap-1.5 sm:shrink-0 sm:justify-end">

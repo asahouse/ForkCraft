@@ -185,6 +185,14 @@ onBeforeUnmount(() => {
                 我的作品
               </NuxtLink>
               <NuxtLink
+                :to="`/u/${encodeURIComponent(authUser.id)}`"
+                role="menuitem"
+                class="block px-3.5 py-2 text-xs text-[#18181B] transition-colors hover:bg-[#F7F6F3]"
+                @click="closeMenu"
+              >
+                我的公开主页
+              </NuxtLink>
+              <NuxtLink
                 to="/settings"
                 role="menuitem"
                 class="block px-3.5 py-2 text-xs text-[#18181B] transition-colors hover:bg-[#F7F6F3]"

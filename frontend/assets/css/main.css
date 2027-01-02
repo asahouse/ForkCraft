@@ -274,19 +274,20 @@ button:focus-visible {
 .fc-auth-dialog {
   margin: auto;
   padding: 0;
-  border: none;
-  border-radius: var(--radius);
-  background: var(--surface);
+  border: 1px solid rgba(24, 24, 27, 0.09);
+  border-radius: 10px;
+  background: #FFFFFF;
   color: var(--ink);
-  width: min(430px, calc(100vw - 32px));
+  width: min(440px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
   overflow: auto;
   overscroll-behavior: contain;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 20px 50px rgba(24, 24, 27, 0.24);
 }
 
 .fc-auth-dialog::backdrop {
-  background: rgba(20, 20, 20, 0.45);
+  background: rgba(24, 24, 27, 0.56);
+  backdrop-filter: blur(2px);
 }
 
 .fc-auth-dialog[open] {

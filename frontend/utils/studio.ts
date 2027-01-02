@@ -15,6 +15,7 @@ export interface CompareSlotArtifact {
   artifact_id: string
   artifact_type: string
   sandbox_url: string
+  demo_srcdoc?: string
 }
 
 export interface CompareSlotMetrics {

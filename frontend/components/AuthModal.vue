@@ -4,7 +4,8 @@ import type { AuthUser } from '~/composables/useAuth'
 type AuthTab = 'login' | 'register'
 
 const config = useRuntimeConfig()
-const { modalOpen, closeAuthModal, setAuthUser } = useAuthModal()
+const route = useRoute()
+const { modalOpen, authReason, closeAuthModal, completeAuthLogin } = useAuthModal()
 
 const dialogRef = ref<HTMLDialogElement | null>(null)
 const activeTab = ref<AuthTab>('login')
@@ -53,7 +54,19 @@ function closeDialog() {
 }
 
 function handleNativeClose() {
-  closeAuthModal()
+  if (modalOpen.value) closeAuthModal()
+}
+
+function handleNativeCancel(event: Event) {
+  event.preventDefault()
+  closeDialog()
+}
+
+function onWindowKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && modalOpen.value) {
+    event.preventDefault()
+    closeDialog()
+  }
 }
 
 function handlePointerDown(event: PointerEvent) {
@@ -130,18 +143,26 @@ async function submit() {
       return
     }
 
-    setAuthUser(body.data)
     email.value = ''
     nickname.value = ''
     password.value = ''
     inviteCode.value = ''
-    closeDialog()
+    completeAuthLogin(body.data)
+    const el = dialogRef.value
+    if (el && el.open) el.close()
   } catch {
     errorMessage.value = '网络异常，请检查连接后重试'
   } finally {
     submitting.value = false
   }
 }
+
+watch(
+  () => route.fullPath,
+  () => {
+    if (modalOpen.value) closeDialog()
+  }
+)
 
 watch(modalOpen, async (open) => {
   await nextTick()
@@ -156,29 +177,35 @@ watch(modalOpen, async (open) => {
 
 onMounted(() => {
   if (modalOpen.value) openDialog()
+  window.addEventListener('keydown', onWindowKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onWindowKeydown)
 })
 </script>
 
 <template>
   <dialog
     ref="dialogRef"
-    class="fc-auth-dialog"
+    class="fc-auth-dialog !bg-white"
     closedby="any"
     aria-labelledby="fc-auth-title"
+    @cancel="handleNativeCancel"
     @close="handleNativeClose"
     @pointerdown="handlePointerDown"
     @pointerup="handlePointerUp"
   >
-    <div class="fc-auth-panel">
-      <div class="flex items-start justify-between gap-3 border-b border-[#E8E8E8] px-5 py-4">
+    <div class="fc-auth-panel bg-white">
+      <div class="flex items-start justify-between gap-3 border-b border-black/[0.07] px-5 py-4">
         <div>
-          <h2 id="fc-auth-title" class="text-base font-bold text-[#222222]">
-            {{ activeTab === 'login' ? '登录' : '注册' }}
+          <h2 id="fc-auth-title" class="text-base font-bold text-[#18181B]">
+            {{ activeTab === 'login' ? '登录 ForkCraft' : '注册 ForkCraft' }}
           </h2>
         </div>
         <button
           type="button"
-          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-[3px] text-lg leading-none text-[#858585] transition-colors hover:bg-[#F4F4F4] hover:text-[#222222]"
+          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-lg leading-none text-[#8A8A93] transition-colors hover:bg-[#F2F1ED] hover:text-[#18181B]"
           aria-label="关闭弹窗"
           @click="closeDialog"
         >
@@ -187,16 +214,23 @@ onMounted(() => {
       </div>
 
       <div class="px-5 py-4">
-        <div class="grid grid-cols-2 gap-1 rounded-[3px] bg-[#F4F4F4] p-1" role="tablist" aria-label="登录方式">
+        <div
+          v-if="authReason"
+          class="mb-3.5 rounded-[6px] border border-black/[0.06] bg-[#FAF9F6] px-3 py-2 text-xs leading-relaxed text-[#52525B]"
+        >
+          {{ authReason }}
+        </div>
+
+        <div class="grid grid-cols-2 gap-1 rounded-[6px] bg-[#F2F1ED] p-1" role="tablist" aria-label="登录方式">
           <button
             type="button"
             role="tab"
             :aria-selected="activeTab === 'login'"
-            class="rounded-[3px] px-3 py-2 text-xs font-semibold transition-colors"
+            class="rounded-[5px] px-3 py-2 text-xs font-semibold transition-colors"
             :class="
               activeTab === 'login'
-                ? 'bg-white text-[#222222] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                : 'text-[#606060] hover:text-[#222222]'
+                ? 'bg-white text-[#18181B] shadow-sm'
+                : 'text-[#52525B] hover:text-[#18181B]'
             "
             @click="switchTab('login')"
           >
@@ -206,11 +240,11 @@ onMounted(() => {
             type="button"
             role="tab"
             :aria-selected="activeTab === 'register'"
-            class="rounded-[3px] px-3 py-2 text-xs font-semibold transition-colors"
+            class="rounded-[5px] px-3 py-2 text-xs font-semibold transition-colors"
             :class="
               activeTab === 'register'
-                ? 'bg-white text-[#222222] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                : 'text-[#606060] hover:text-[#222222]'
+                ? 'bg-white text-[#18181B] shadow-sm'
+                : 'text-[#52525B] hover:text-[#18181B]'
             "
             @click="switchTab('register')"
           >
@@ -270,8 +304,10 @@ onMounted(() => {
               class="fc-input"
               required
             />
-            <p class="mt-1.5 text-[11px] leading-relaxed text-[#858585]">
-              注册成功后自动赠送 200 积分，可用于发起多模型对比与提示词优化。
+            <p class="mt-1.5 text-[11px] leading-relaxed text-[#71717A]">
+              注册成功后自动赠送 200 积分，可用于发起多模型对比与提示词优化。暂未获取邀请码也可先前往
+              <NuxtLink to="/studio/demo" class="font-medium text-[#E5484D] hover:underline" @click="closeDialog">对比实验室</NuxtLink>
+              体验多模型示例对比。
             </p>
           </div>
 

@@ -3,10 +3,12 @@ package handler
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"forkcraft/backend/internal/auth"
@@ -42,16 +44,26 @@ func (s poolPublicStore) GetPublicCreator(ctx context.Context, creatorID string)
 	return repo.GetPublicCreator(ctx, s.pool, creatorID)
 }
 
+func (s poolPublicStore) IncrementProjectViews(ctx context.Context, projectID string) error {
+	return repo.IncrementProjectViews(ctx, s.pool, projectID)
+}
+
 // creatorPublicStore is satisfied by poolPublicStore; keeping it separate avoids
 // widening PublicStore for store fakes that only exercise explore/project detail.
 type creatorPublicStore interface {
 	GetPublicCreator(ctx context.Context, creatorID string) (*repo.CreatorProfile, error)
 }
 
+type viewIncrementStore interface {
+	IncrementProjectViews(ctx context.Context, projectID string) error
+}
+
 type PublicHandler struct {
-	store   PublicStore
-	cfg     config.Config
-	nowFunc func() time.Time
+	store    PublicStore
+	cfg      config.Config
+	nowFunc  func() time.Time
+	viewMu   sync.Mutex
+	viewSeen map[string]time.Time
 }
 
 func NewPublicHandler(pool *db.Pool, cfg config.Config) *PublicHandler {
@@ -59,7 +71,60 @@ func NewPublicHandler(pool *db.Pool, cfg config.Config) *PublicHandler {
 }
 
 func NewPublicHandlerWithStore(store PublicStore, cfg config.Config) *PublicHandler {
-	return &PublicHandler{store: store, cfg: cfg, nowFunc: time.Now}
+	return &PublicHandler{
+		store:    store,
+		cfg:      cfg,
+		nowFunc:  time.Now,
+		viewSeen: make(map[string]time.Time),
+	}
+}
+
+func (h *PublicHandler) shouldCountView(projectID string, r *http.Request) bool {
+	if projectID == "" {
+		return false
+	}
+	clientIP := strings.TrimSpace(r.Header.Get("X-Real-IP"))
+	if clientIP == "" {
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			clientIP = strings.TrimSpace(strings.Split(xff, ",")[0])
+		}
+	}
+	if clientIP == "" {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err == nil {
+			clientIP = host
+		} else {
+			clientIP = r.RemoteAddr
+		}
+	}
+	if len(clientIP) > 64 {
+		clientIP = clientIP[:64]
+	}
+	key := projectID + "|" + clientIP
+	now := h.now()
+
+	h.viewMu.Lock()
+	defer h.viewMu.Unlock()
+	if h.viewSeen == nil {
+		h.viewSeen = make(map[string]time.Time)
+	}
+	if last, ok := h.viewSeen[key]; ok && now.Sub(last) < 5*time.Minute {
+		return false
+	}
+	if len(h.viewSeen) >= 4096 {
+		cutoff := now.Add(-5 * time.Minute)
+		for k, ts := range h.viewSeen {
+			if ts.Before(cutoff) {
+				delete(h.viewSeen, k)
+			}
+		}
+		if len(h.viewSeen) >= 8192 {
+			// Hard cap under spoofed-IP flood: avoid unbounded map growth.
+			return false
+		}
+	}
+	h.viewSeen[key] = now
+	return true
 }
 
 func (h *PublicHandler) now() time.Time {
@@ -177,6 +242,14 @@ func (h *PublicHandler) ProjectDetail(w http.ResponseWriter, r *http.Request) {
 		if !isOwner {
 			httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, reqID)
 			return
+		}
+	}
+
+	if detail.Visibility == repo.VisibilityPublic {
+		if viewStore, ok := h.store.(viewIncrementStore); ok && h.shouldCountView(detail.ID, r) {
+			if err := viewStore.IncrementProjectViews(r.Context(), detail.ID); err == nil {
+				detail.ViewCount++
+			}
 		}
 	}
 

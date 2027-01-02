@@ -5,13 +5,17 @@ import { useByok } from '~/composables/useByok'
 import type { ByokPresetId } from '~/composables/useByok'
 
 const config = useRuntimeConfig()
-const { authUser, openAuthModal } = useAuthModal()
+const { authUser, authLoaded, openAuthModal } = useAuthModal()
 
 const reasonLabel: Record<string, string> = {
   signup_bonus: '注册赠送',
   redeem_code: '卡密兑换',
+  replay_hold: '模型对比预扣',
+  replay_settle: '模型对比结算',
   replay_charge: '模型重放扣费',
   replay_refund: '超时退还',
+  optimize_hold: '提示词优化预扣',
+  optimize_settle: '提示词优化结算',
   optimize_charge: '提示词优化扣费'
 }
 
@@ -36,6 +40,8 @@ const redeeming = ref(false)
 const redeemMsg = ref<{ type: 'ok' | 'error'; text: string } | null>(null)
 const balanceCredits = ref<number | null>(null)
 const ledgerItems = ref<Array<{ reason: string; delta: number; balance_after: number; created_at: string }>>([])
+const ledgerLoading = ref(false)
+const ledgerError = ref('')
 
 function applyPreset(presetId: Exclude<ByokPresetId, 'custom'>) {
   const preset = byok.getPreset(presetId)
@@ -75,10 +81,15 @@ function clearByok() {
 }
 
 async function fetchLedger() {
+  ledgerLoading.value = true
+  ledgerError.value = ''
   try {
     const res = await fetch(`${apiBase.value}/v1/billing/ledger`, { credentials: 'include' })
     if (res.status === 401) return
-    if (!res.ok) return
+    if (!res.ok) {
+      ledgerError.value = '积分流水加载失败，请重试。'
+      return
+    }
     const payload = await res.json()
     if (payload?.code === 0 && payload?.data) {
       if (typeof payload.data.balance === 'number') {
@@ -88,9 +99,13 @@ async function fetchLedger() {
       if (Array.isArray(payload.data.items)) {
         ledgerItems.value = payload.data.items
       }
+    } else {
+      ledgerError.value = payload?.message || '积分流水加载失败，请重试。'
     }
   } catch {
-    // 账本接口尚未启用或网络异常时静默保留空态
+    ledgerError.value = '网络连接异常，暂时无法拉取积分流水。'
+  } finally {
+    ledgerLoading.value = false
   }
 }
 
@@ -134,7 +149,13 @@ async function handleRedeem() {
 }
 
 const formattedBalance = computed(() => {
-  if (balanceCredits.value === null) return '登录后查看'
+  if (balanceCredits.value === null) {
+    if (authUser.value && typeof authUser.value.credit_balance === 'number') {
+      const credits = authUser.value.credit_balance
+      return `${credits} 积分（¥${(credits / 100).toFixed(2)}）`
+    }
+    return ledgerLoading.value ? '加载中…' : '暂不可用'
+  }
   return `${balanceCredits.value} 积分（¥${(balanceCredits.value / 100).toFixed(2)}）`
 })
 
@@ -196,9 +217,12 @@ onMounted(() => {
               type="button"
               class="fc-btn fc-btn-secondary fc-btn-sm min-w-0 justify-start px-3 py-2"
               :class="selectedPreset === preset.id ? '!border-[#E5484D] !bg-[#FFF5F5] !text-[#E5484D]' : ''"
+              :aria-pressed="selectedPreset === preset.id"
               @click="applyPreset(preset.id)"
             >
-              <ModelCostBadge :model-name="preset.default_model" :show-cost="false" />
+              <span aria-hidden="true" class="inline-flex shrink-0">
+                <ModelCostBadge :model-name="preset.default_model" :show-cost="false" />
+              </span>
               <span class="min-w-0 whitespace-normal text-left leading-snug">{{ preset.short_name }}</span>
             </button>
           </div>
@@ -263,11 +287,19 @@ onMounted(() => {
           <span class="fc-num min-w-0 text-xs text-[#8A8A93]">100 积分 = ¥1.00</span>
         </div>
 
-        <template v-if="!authUser">
+        <template v-if="!authLoaded">
+          <div class="fc-subpanel mt-4 p-4 text-xs text-[#8A8A93]">正在加载账号状态…</div>
+        </template>
+
+        <template v-else-if="!authUser">
           <div class="fc-subpanel mt-4 flex flex-col items-start gap-3 p-4">
             <p class="text-sm font-semibold text-[#18181B]">登录后查看余额与兑换卡密</p>
             <p class="text-xs leading-relaxed text-[#52525B]">使用平台积分可免配置直接并发对比多款国产模型。</p>
-            <button type="button" class="fc-btn fc-btn-secondary px-4 py-1.5 text-xs" @click="openAuthModal">
+            <button
+              type="button"
+              class="fc-btn fc-btn-secondary px-4 py-1.5 text-xs"
+              @click="openAuthModal({ reason: '登录后即可查看积分余额、兑换充值卡密及历史收支流水。' })"
+            >
               登录 / 注册
             </button>
           </div>
@@ -277,6 +309,17 @@ onMounted(() => {
           <div class="fc-subpanel mt-4 min-w-0 p-4">
             <div class="text-xs text-[#8A8A93]">当前可用余额</div>
             <div class="fc-num mt-1 break-words text-2xl font-bold text-[#18181B]">{{ formattedBalance }}</div>
+          </div>
+
+          <div
+            v-if="ledgerError"
+            class="mt-3 flex items-center justify-between gap-2 rounded-[6px] bg-[#FEF2F2] px-3 py-2 text-xs text-[#B91C1C]"
+            role="alert"
+          >
+            <span>{{ ledgerError }}</span>
+            <button type="button" class="fc-btn fc-btn-secondary fc-btn-sm shrink-0" @click="fetchLedger">
+              重试
+            </button>
           </div>
 
           <form class="mt-4 flex min-w-0 flex-wrap gap-2" @submit.prevent="handleRedeem">
@@ -303,7 +346,10 @@ onMounted(() => {
 
           <div class="mt-5">
             <h3 class="mb-2 text-xs font-semibold text-[#52525B]">最近流水</h3>
-            <div v-if="ledgerItems.length === 0" class="fc-subpanel px-3 py-4 text-center text-xs text-[#8A8A93]">
+            <div v-if="ledgerLoading && ledgerItems.length === 0" class="fc-subpanel px-3 py-4 text-center text-xs text-[#8A8A93]">
+              正在加载积分流水…
+            </div>
+            <div v-else-if="ledgerItems.length === 0" class="fc-subpanel px-3 py-4 text-center text-xs text-[#8A8A93]">
               暂无收支记录
             </div>
             <div v-else class="min-w-0 overflow-x-auto">

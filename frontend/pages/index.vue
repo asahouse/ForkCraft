@@ -51,26 +51,88 @@ interface CapabilitySlot {
 }
 
 const route = useRoute()
+const router = useRouter()
 const config = useRuntimeConfig()
 const requestUrl = useRequestURL()
 
+const VALID_CATEGORIES = new Set(['all', 'html_app', 'doc_report', 'image_gallery'])
+const VALID_SORTS = new Set<SortKey>(['hot', 'forks', 'new'])
+
+function queryStr(val: unknown): string {
+  return typeof val === 'string' ? val.trim() : ''
+}
+
+function initialCategory(): 'all' | 'html_app' | 'doc_report' | 'image_gallery' {
+  const raw = queryStr(route.query.category)
+  return VALID_CATEGORIES.has(raw) ? (raw as 'all' | 'html_app' | 'doc_report' | 'image_gallery') : 'all'
+}
+
+function initialSort(): SortKey {
+  const raw = queryStr(route.query.sort) as SortKey
+  return VALID_SORTS.has(raw) ? raw : 'hot'
+}
+
+function initialPage(): number {
+  const n = Number.parseInt(queryStr(route.query.page), 10)
+  return Number.isFinite(n) && n >= 1 ? n : 1
+}
+
 const pageSize = 12
-const currentPage = ref(1)
-const activeCategory = ref<'all' | 'html_app' | 'doc_report' | 'image_gallery'>('all')
-const activeModel = ref('all')
-const activeTag = ref(typeof route.query.tag === 'string' ? route.query.tag.trim() : '')
-const searchQuery = ref('')
-const appliedQuery = ref('')
-const sortBy = ref<SortKey>('hot')
+const currentPage = ref(initialPage())
+const activeCategory = ref<'all' | 'html_app' | 'doc_report' | 'image_gallery'>(initialCategory())
+const activeModel = ref(queryStr(route.query.model) || 'all')
+const activeTag = ref(queryStr(route.query.tag))
+const searchQuery = ref(queryStr(route.query.q))
+const appliedQuery = ref(queryStr(route.query.q))
+const sortBy = ref<SortKey>(initialSort())
 let searchTimer: ReturnType<typeof setTimeout> | null = null
+let syncingFromRoute = false
 
 watch(
-  () => route.query.tag,
-  (val) => {
-    const next = typeof val === 'string' ? val.trim() : ''
-    if (next !== activeTag.value) activeTag.value = next
+  () => route.query,
+  (q) => {
+    const nextCat = VALID_CATEGORIES.has(queryStr(q.category))
+      ? (queryStr(q.category) as 'all' | 'html_app' | 'doc_report' | 'image_gallery')
+      : 'all'
+    const nextModel = queryStr(q.model) || 'all'
+    const nextTag = queryStr(q.tag)
+    const nextQ = queryStr(q.q)
+    const nextSort = VALID_SORTS.has(queryStr(q.sort) as SortKey) ? (queryStr(q.sort) as SortKey) : 'hot'
+    const parsedPage = Number.parseInt(queryStr(q.page), 10)
+    const nextPage = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1
+
+    syncingFromRoute = true
+    if (nextCat !== activeCategory.value) activeCategory.value = nextCat
+    if (nextModel !== activeModel.value) activeModel.value = nextModel
+    if (nextTag !== activeTag.value) activeTag.value = nextTag
+    if (nextQ !== appliedQuery.value) {
+      appliedQuery.value = nextQ
+      searchQuery.value = nextQ
+    }
+    if (nextSort !== sortBy.value) sortBy.value = nextSort
+    if (nextPage !== currentPage.value) currentPage.value = nextPage
+    void nextTick(() => {
+      syncingFromRoute = false
+    })
   }
 )
+
+function syncFiltersToUrl() {
+  if (!import.meta.client) return
+  const nextQuery: Record<string, string> = {}
+  if (activeCategory.value !== 'all') nextQuery.category = activeCategory.value
+  if (activeModel.value !== 'all') nextQuery.model = activeModel.value
+  if (activeTag.value) nextQuery.tag = activeTag.value
+  if (appliedQuery.value) nextQuery.q = appliedQuery.value
+  if (sortBy.value !== 'hot') nextQuery.sort = sortBy.value
+  if (currentPage.value > 1) nextQuery.page = String(currentPage.value)
+
+  const currentKeys = ['category', 'model', 'tag', 'q', 'sort', 'page']
+  const changed = currentKeys.some((k) => queryStr(route.query[k]) !== (nextQuery[k] || ''))
+  if (changed) {
+    void router.replace({ query: nextQuery })
+  }
+}
 
 const categories: { key: 'all' | 'html_app' | 'doc_report' | 'image_gallery'; label: string }[] = [
   { key: 'all', label: '全部作品' },
@@ -143,9 +205,15 @@ const featuredBrands = computed(() => MODEL_BRANDS.filter((b) => PRIMARY_MODEL_K
 const sidebarBrands = computed(() => (showAllModels.value ? MODEL_BRANDS : featuredBrands.value))
 
 function updateViewportStage() {
-  const baseWidth = window.screen?.availWidth || window.screen?.width || 1440
+  const screenWidth = window.screen?.availWidth || window.screen?.width || 1440
+  const baseWidth = Math.min(screenWidth, 1440)
   const ratio = baseWidth > 0 ? window.innerWidth / baseWidth : 1
-  const nextStage: 'full' | 'rail' | 'hidden' = ratio < 0.3 ? 'hidden' : ratio < 0.7 ? 'rail' : 'full'
+  const nextStage: 'full' | 'rail' | 'hidden' =
+    window.innerWidth < 640 || ratio < 0.3
+      ? 'hidden'
+      : window.innerWidth < 1024 && ratio < 0.7
+        ? 'rail'
+        : 'full'
   if (nextStage !== viewportStage.value) {
     viewportStage.value = nextStage
     sidebarMode.value = 'auto'
@@ -265,7 +333,8 @@ function buildExploreUrl(): string {
 const {
   data: exploreRes,
   error: exploreError,
-  pending: explorePending
+  pending: explorePending,
+  refresh: refreshExplore
 } = await useAsyncData<ApiEnvelope<ExplorePayload | ExploreProject[]>>(
   'public-explore',
   () => $fetch<ApiEnvelope<ExplorePayload | ExploreProject[]>>(buildExploreUrl(), { timeout: 3000 }),
@@ -413,11 +482,20 @@ const pageItems = computed<PageItem[]>(() => {
 })
 
 watch([activeCategory, activeModel, sortBy, activeTag], () => {
+  if (syncingFromRoute) return
   currentPage.value = 1
+  syncFiltersToUrl()
 })
 
 watch(appliedQuery, () => {
+  if (syncingFromRoute) return
   currentPage.value = 1
+  syncFiltersToUrl()
+})
+
+watch(currentPage, () => {
+  if (syncingFromRoute) return
+  syncFiltersToUrl()
 })
 
 watch(totalPages, (pages) => {
@@ -781,16 +859,25 @@ useSeoMeta({
       <div class="fc-browse-main">
         <div class="fc-browse-header">
           <div class="min-w-0">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <h1 class="text-[22px] font-bold tracking-tight text-[#18181B]">发现作品</h1>
               <InfoHint text="浏览公开分享的 AI 对话作品，支持在线运行、查看对话过程与一键复刻对比。" />
+              <span class="fc-num rounded-full bg-[#F2F1ED] px-2 py-0.5 text-[11px] font-semibold text-[#52525B]">
+                {{ totalItems }} 个作品
+              </span>
             </div>
-            <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-[#8A8A93]">
-              <span class="fc-num">共 {{ totalItems }} 个作品</span>
+            <p class="mt-1 text-xs leading-relaxed text-[#71717A]">
+              在线运行 AI 交互网页与研报，一键复刻对话并跨模型对比成本与效果。
+              <NuxtLink to="/studio/demo" class="ml-1 font-semibold text-[#E5484D] hover:underline">
+                体验对比实验室 →
+              </NuxtLink>
+            </p>
+            <div v-if="hasActiveFilter" class="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-[#8A8A93]">
               <button
                 v-if="activeCategory !== 'all'"
                 type="button"
                 class="fc-active-chip"
+                :aria-label="`移除类型筛选：${categories.find((c) => c.key === activeCategory)?.label}`"
                 @click="activeCategory = 'all'"
               >
                 <span>{{ categories.find((c) => c.key === activeCategory)?.label }}</span>
@@ -800,6 +887,7 @@ useSeoMeta({
                 v-if="activeModelLabel"
                 type="button"
                 class="fc-active-chip"
+                :aria-label="`移除模型筛选：${activeModelLabel}`"
                 @click="activeModel = 'all'"
               >
                 <span>模型：{{ activeModelLabel }}</span>
@@ -809,6 +897,7 @@ useSeoMeta({
                 v-if="activeTag"
                 type="button"
                 class="fc-active-chip"
+                :aria-label="`移除标签筛选：${activeTag}`"
                 @click="activeTag = ''"
               >
                 <span>#{{ activeTag }}</span>
@@ -818,6 +907,7 @@ useSeoMeta({
                 v-if="appliedQuery"
                 type="button"
                 class="fc-active-chip"
+                :aria-label="`移除关键词筛选：${appliedQuery}`"
                 @click="clearSearch"
               >
                 <span>关键词：{{ appliedQuery }}</span>
@@ -912,15 +1002,36 @@ useSeoMeta({
 
         <div
           v-if="usingFallback"
-          class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-[#E8E8E8] bg-white px-3.5 py-2.5 text-xs text-[#606060]"
+          class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[#F3DFA8] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#92400E]"
+          role="status"
         >
-          <span>当前先为你展示精选示例作品，上传你的 AI 对话即可生成可运行作品。</span>
-          <NuxtLink to="/import" class="shrink-0 font-semibold text-[#FA5C5C] hover:underline">
-            上传作品 →
-          </NuxtLink>
+          <span>作品列表暂时拉取失败，当前先展示精选示例作品。</span>
+          <div class="flex items-center gap-2">
+            <button type="button" class="fc-btn fc-btn-secondary fc-btn-sm" @click="refreshExplore()">
+              重新加载
+            </button>
+            <NuxtLink to="/import" class="shrink-0 font-semibold text-[#E5484D] hover:underline">
+              发布作品 →
+            </NuxtLink>
+          </div>
         </div>
 
-        <template v-if="displayedProjects.length">
+        <div v-if="explorePending && !displayedProjects.length" class="fc-work-grid" aria-busy="true" aria-label="正在加载作品列表">
+          <div
+            v-for="n in 6"
+            :key="n"
+            class="fc-card animate-pulse overflow-hidden"
+          >
+            <div class="h-32 bg-[#EFECE6]"></div>
+            <div class="space-y-2.5 p-4">
+              <div class="h-4 w-3/4 rounded bg-[#ECEAE4]"></div>
+              <div class="h-3 w-full rounded bg-[#F2F1ED]"></div>
+              <div class="h-3 w-1/2 rounded bg-[#F2F1ED]"></div>
+            </div>
+          </div>
+        </div>
+
+        <template v-else-if="displayedProjects.length">
           <div class="fc-work-grid" :class="{ 'fc-grid-pending': explorePending }">
             <ProjectCard
               v-for="item in displayedProjects"

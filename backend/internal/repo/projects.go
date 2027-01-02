@@ -169,32 +169,55 @@ func GetProjectScanTexts(ctx context.Context, pool *db.Pool, projectID string) (
 }
 
 // UpdateProjectVisibility updates visibility and, when publishing publicly,
-// marks the project as approved by moderation.
+// marks the project as approved by moderation and marks its artifacts safety_checked
+// so permanent public sandbox embeds remain valid beyond the 1-hour preview token.
 func UpdateProjectVisibility(ctx context.Context, pool *db.Pool, projectID, visibility string) error {
 	raw := pool.Raw()
 	if raw == nil {
 		return db.ErrNotConfigured
 	}
 
-	var (
-		tag pgconn.CommandTag
-		err error
-	)
 	if visibility == VisibilityPublic {
-		tag, err = raw.Exec(ctx,
+		tx, err := raw.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+
+		tag, err := tx.Exec(ctx,
 			`UPDATE projects
 			 SET visibility = $1, audit_status = 'approved', updated_at = NOW()
 			 WHERE id = $2::uuid`,
 			visibility, projectID,
 		)
-	} else {
-		tag, err = raw.Exec(ctx,
-			`UPDATE projects
-			 SET visibility = $1, updated_at = NOW()
-			 WHERE id = $2::uuid`,
-			visibility, projectID,
-		)
+		if err != nil {
+			if isInvalidTextRepresentation(err) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+
+		if _, err := tx.Exec(ctx,
+			`UPDATE artifacts
+			 SET safety_checked = TRUE
+			 WHERE project_id = $1::uuid`,
+			projectID,
+		); err != nil {
+			return err
+		}
+
+		return tx.Commit(ctx)
 	}
+
+	tag, err := raw.Exec(ctx,
+		`UPDATE projects
+		 SET visibility = $1, updated_at = NOW()
+		 WHERE id = $2::uuid`,
+		visibility, projectID,
+	)
 	if err != nil {
 		if isInvalidTextRepresentation(err) {
 			return ErrNotFound

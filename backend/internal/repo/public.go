@@ -649,6 +649,21 @@ func buildExcerpt(raw string) string {
 	return string(runes[:maxExcerptRunes]) + "…"
 }
 
+// IncrementProjectViews increments a public project's view counter by 1.
+func IncrementProjectViews(ctx context.Context, pool *db.Pool, projectID string) error {
+	raw := pool.Raw()
+	if raw == nil {
+		return db.ErrNotConfigured
+	}
+	_, err := raw.Exec(ctx,
+		`UPDATE projects
+		 SET view_count = view_count + 1
+		 WHERE id = $1::uuid AND visibility = 'public'`,
+		projectID,
+	)
+	return err
+}
+
 func likePattern(raw string) string {
 	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	return "%" + replacer.Replace(raw) + "%"

@@ -50,16 +50,16 @@ const DIMENSIONS: Array<{ key: keyof BattleCardDimensions; label: string }> = [
 ]
 
 const COLORS = {
-  bg: '#F4F4F4',
+  bg: '#F7F6F3',
   surface: '#FFFFFF',
-  surfaceSub: '#F9F9F9',
-  border: '#E8E8E8',
-  borderStrong: '#DADADA',
-  ink: '#222222',
-  inkSub: '#606060',
-  inkMuted: '#858585',
-  brand: '#FA5C5C',
-  track: '#F0F0F0'
+  surfaceSub: '#FAF9F6',
+  border: '#E6E4DD',
+  borderStrong: '#DCDAD4',
+  ink: '#18181B',
+  inkSub: '#52525B',
+  inkMuted: '#8A8A93',
+  brand: '#E5484D',
+  track: '#F2F1ED'
 }
 
 const SANS_FONT =
@@ -221,42 +221,24 @@ function drawQRPlaceholder(
 ) {
   ctx.save()
   ctx.fillStyle = COLORS.surface
-  roundRect(ctx, x, y, size, size, 12)
+  roundRect(ctx, x, y, size, size, 14)
   ctx.fill()
   ctx.strokeStyle = COLORS.borderStrong
   ctx.lineWidth = 2
   ctx.stroke()
 
-  const pad = size * 0.12
-  const inner = size - pad * 2
-  const finder = inner * 0.24
+  const markSize = Math.round(size * 0.34)
+  drawBrandMark(ctx, x + (size - markSize) / 2, y + size * 0.18, markSize)
 
-  const drawFinder = (fx: number, fy: number) => {
-    ctx.fillStyle = COLORS.ink
-    roundRect(ctx, fx, fy, finder, finder, finder * 0.16)
-    ctx.fill()
-    ctx.fillStyle = COLORS.surface
-    roundRect(ctx, fx + finder * 0.2, fy + finder * 0.2, finder * 0.6, finder * 0.6, 3)
-    ctx.fill()
-    ctx.fillStyle = COLORS.ink
-    roundRect(ctx, fx + finder * 0.34, fy + finder * 0.34, finder * 0.32, finder * 0.32, 2)
-    ctx.fill()
-  }
-
-  drawFinder(x + pad, y + pad)
-  drawFinder(x + size - pad - finder, y + pad)
-  drawFinder(x + pad, y + size - pad - finder)
-
-  ctx.fillStyle = COLORS.surface
-  const labelW = size * 0.62
-  const labelH = size * 0.2
-  roundRect(ctx, x + (size - labelW) / 2, y + (size - labelH) / 2, labelW, labelH, 6)
-  ctx.fill()
-  ctx.fillStyle = COLORS.inkMuted
-  ctx.font = `600 ${Math.round(size * 0.105)}px ${SANS_FONT}`
+  ctx.fillStyle = COLORS.ink
+  ctx.font = `700 ${Math.round(size * 0.11)}px ${SANS_FONT}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText('二维码占位', x + size / 2, y + size / 2)
+  ctx.fillText('ForkCraft', x + size / 2, y + size * 0.68)
+
+  ctx.fillStyle = COLORS.inkMuted
+  ctx.font = `500 ${Math.round(size * 0.085)}px ${SANS_FONT}`
+  ctx.fillText('复刻同款对话', x + size / 2, y + size * 0.83)
   ctx.restore()
 }
 
@@ -517,7 +499,7 @@ function drawVerticalCard(ctx: CanvasRenderingContext2D) {
   ctx.textBaseline = 'top'
   ctx.fillStyle = COLORS.inkSub
   ctx.font = `500 17px ${SANS_FONT}`
-  ctx.fillText('扫码查看完整对话与作品', W - margin, qrY + qrSize + 10)
+  ctx.fillText('访问链接查看完整对话与作品', W - margin, qrY + qrSize + 10)
   if (props.shareUrl) {
     const shortUrl = fitText(ctx, props.shareUrl, qrSize + 60)
     ctx.fillStyle = COLORS.inkMuted
@@ -616,7 +598,7 @@ function drawHorizontalCard(ctx: CanvasRenderingContext2D) {
   ctx.textBaseline = 'top'
   ctx.fillStyle = COLORS.inkSub
   ctx.font = `500 18px ${SANS_FONT}`
-  ctx.fillText('扫码查看完整对话与作品', margin, qrY + qrSize + 10)
+  ctx.fillText('访问链接查看完整对话与作品', margin, qrY + qrSize + 10)
   if (props.shareUrl) {
     ctx.fillStyle = COLORS.inkMuted
     ctx.font = `500 14px ${SANS_FONT}`
@@ -773,17 +755,17 @@ onBeforeUnmount(() => {
     ref="dialogRef"
     closedby="any"
     aria-labelledby="battle-card-title"
-    class="battle-dialog w-[calc(100%-32px)] max-w-[860px] rounded-[4px] border border-[#DADADA] bg-white p-0 text-[#222222] shadow-xl"
+    class="battle-dialog w-[calc(100%-32px)] max-w-[860px] rounded-[8px] border border-black/[0.08] bg-white p-0 text-[#18181B] shadow-xl"
     @pointerdown="handlePointerDown"
     @pointerup="handlePointerUp"
     @close="handleClose"
   >
-    <div class="flex items-center justify-between border-b border-[#E8E8E8] px-5 py-3.5">
-      <h1 id="battle-card-title" class="text-base font-extrabold text-[#222222]">
+    <div class="flex items-center justify-between border-b border-black/[0.07] px-5 py-3.5">
+      <h2 id="battle-card-title" class="text-base font-bold text-[#18181B]">
         导出对比战报长图
-      </h1>
+      </h2>
       <form method="dialog">
-        <button type="submit" class="fc-btn fc-btn-sm">关闭</button>
+        <button type="submit" class="fc-btn fc-btn-secondary fc-btn-sm">关闭</button>
       </form>
     </div>
 
@@ -795,7 +777,7 @@ onBeforeUnmount(() => {
             :key="item.key"
             type="button"
             class="fc-btn fc-btn-sm"
-            :class="format === item.key ? '!border-[#FA5C5C] !bg-[#FFF0F0] !text-[#FA5C5C]' : ''"
+            :class="format === item.key ? '!border-[#E5484D] !bg-[#FFF5F5] !text-[#BE123C]' : 'fc-btn-secondary'"
             :aria-pressed="format === item.key"
             @click="format = item.key"
           >
@@ -803,27 +785,23 @@ onBeforeUnmount(() => {
             <span class="fc-num text-[11px] opacity-75">{{ item.size }}</span>
           </button>
         </div>
-        <button type="button" class="fc-btn fc-btn-primary fc-btn-sm" @click="downloadPng">
-          下载 PNG
-        </button>
+        <p class="text-xs text-[#71717A]">
+          本地生成高清分享图，展示模型单次花费与 5 维评分。
+        </p>
       </div>
-
-      <p class="text-xs text-[#606060]">
-        纯 Canvas 2D 本地绘制，不截取跨域 iframe，彻底避免画布污染；内容仅展示模型名称、单次花费（¥）与可选 5 维评分。
-      </p>
 
       <div
         v-if="exportError"
-        class="rounded-[3px] border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#991B1B]"
+        class="rounded-[6px] border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#991B1B]"
         role="alert"
       >
         {{ exportError }}
       </div>
 
-      <div class="flex justify-center rounded-[3px] border border-[#E8E8E8] bg-[#F4F4F4] p-3">
+      <div class="flex justify-center rounded-[6px] border border-black/[0.06] bg-[#F7F6F3] p-3">
         <canvas
           ref="canvasRef"
-          class="max-h-[56vh] max-w-full rounded-[3px] border border-[#E8E8E8] bg-white"
+          class="max-h-[56vh] max-w-full rounded-[6px] border border-black/[0.06] bg-white"
           width="1080"
           height="1440"
           aria-label="对比战报长图预览"
@@ -831,15 +809,15 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="flex items-center justify-end gap-2 border-t border-[#E8E8E8] px-5 py-3">
-      <span class="fc-num mr-auto text-xs text-[#606060]">
+    <div class="flex items-center justify-end gap-2 border-t border-black/[0.07] px-5 py-3">
+      <span class="fc-num mr-auto text-xs text-[#8A8A93]">
         {{ format === '3:4' ? '1080×1440 PNG' : '1920×1080 PNG' }}
       </span>
       <form method="dialog">
-        <button type="submit" class="fc-btn fc-btn-sm">取消</button>
+        <button type="submit" class="fc-btn fc-btn-secondary fc-btn-sm">取消</button>
       </form>
-      <button type="button" class="fc-btn fc-btn-primary fc-btn-sm" @click="downloadPng">
-        下载 PNG
+      <button type="button" class="fc-btn fc-btn-primary fc-btn-sm px-4" @click="downloadPng">
+        下载 PNG 长图
       </button>
     </div>
   </dialog>

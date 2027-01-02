@@ -38,6 +38,7 @@ interface ApiEnvelope<T> {
 
 const route = useRoute()
 const config = useRuntimeConfig()
+const requestEvent = useRequestEvent()
 
 const creatorId = computed(() => String(route.params.id || '').trim())
 
@@ -47,7 +48,7 @@ function buildCreatorUrl(): string {
   return `${prefix}/${encodeURIComponent(creatorId.value)}`
 }
 
-const { data: creatorRes, pending: creatorPending } = await useAsyncData<ApiEnvelope<CreatorProfile>>(
+const { data: creatorRes, error: creatorError, pending: creatorPending, refresh: refreshCreator } = await useAsyncData<ApiEnvelope<CreatorProfile>>(
   () => `public-creator-${creatorId.value}`,
   () => $fetch<ApiEnvelope<CreatorProfile>>(buildCreatorUrl(), { timeout: 4000 }),
   { watch: [creatorId] }
@@ -59,7 +60,17 @@ const profile = computed<CreatorProfile | null>(() => {
   return env.data
 })
 
-const notFound = computed(() => !creatorPending.value && !profile.value)
+const errorStatus = computed(() => {
+  const err = creatorError.value as { statusCode?: number; status?: number } | null
+  return err?.statusCode || err?.status || 0
+})
+
+const isLoadError = computed(() => !creatorPending.value && !profile.value && Boolean(creatorError.value) && errorStatus.value !== 404)
+const notFound = computed(() => !creatorPending.value && !profile.value && !isLoadError.value)
+
+if (import.meta.server && requestEvent && notFound.value) {
+  setResponseStatus(requestEvent, 404)
+}
 
 const projects = computed<CreatorProjectItem[]>(() => profile.value?.items ?? [])
 
@@ -110,7 +121,28 @@ function formatNumber(n?: number) {
 
 <template>
   <div class="creator-page">
-    <div v-if="notFound" class="fc-card creator-notfound">
+    <div v-if="creatorPending && !profile" class="space-y-6" aria-busy="true" aria-label="正在加载创作者主页">
+      <div class="fc-card h-28 animate-pulse bg-white"></div>
+      <div class="creator-grid">
+        <div v-for="n in 3" :key="n" class="fc-card h-52 animate-pulse bg-white"></div>
+      </div>
+    </div>
+
+    <div v-else-if="isLoadError" class="fc-card creator-notfound">
+      <span class="fc-num text-[42px] font-black leading-none text-[#D0D4DA]">···</span>
+      <h1 class="text-xl font-bold text-[#18181B]">创作者主页暂时无法加载</h1>
+      <p class="max-w-[420px] text-sm leading-relaxed text-[#71717A]">
+        网络波动或服务暂忙，请稍后重试。
+      </p>
+      <div class="mt-2 flex flex-wrap items-center justify-center gap-2">
+        <button type="button" class="fc-btn fc-btn-primary px-4 py-2 text-sm" @click="refreshCreator()">
+          重新加载
+        </button>
+        <NuxtLink to="/" class="fc-btn fc-btn-secondary px-4 py-2 text-sm">返回发现页</NuxtLink>
+      </div>
+    </div>
+
+    <div v-else-if="notFound" class="fc-card creator-notfound">
       <span class="fc-num text-[48px] font-black leading-none text-[#D0D4DA]">404</span>
       <h1 class="text-xl font-black text-[#222222]">创作者不存在</h1>
       <p class="max-w-[420px] text-sm leading-relaxed text-[#606060]">

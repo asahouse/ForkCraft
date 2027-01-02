@@ -160,7 +160,7 @@ func ListUserFavorites(ctx context.Context, pool *db.Pool, userID string) ([]Exp
 			&item.CoverImageURL, &item.IsVerified, &item.ViewCount, &item.ForkCount,
 			&item.PrimaryModel, &item.PrimaryCostCNY,
 			&item.HasHTML, &item.HasDoc, &item.HasCompare,
-			&excerptRaw, &item.Models,
+			&excerptRaw, &item.Models, &item.AuthorName,
 		); err != nil {
 			return nil, err
 		}

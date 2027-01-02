@@ -72,17 +72,18 @@ onBeforeUnmount(() => {
     ref="dialogRef"
     closedby="any"
     aria-labelledby="opt-drawer-title"
-    class="opt-dialog w-[calc(100%-32px)] max-w-[660px] rounded-[4px] border border-[#DADADA] bg-white p-0 text-[#222222] shadow-xl"
+    class="opt-dialog w-[calc(100%-32px)] max-w-[660px] rounded-[8px] border border-black/[0.08] bg-white p-0 text-[#18181B] shadow-xl"
     @pointerdown="handlePointerDown"
     @pointerup="handlePointerUp"
+    @cancel.prevent="handleClose"
     @close="handleClose"
   >
-    <div class="flex items-center justify-between border-b border-[#E8E8E8] px-5 py-3.5">
-      <h1 id="opt-drawer-title" class="text-base font-extrabold text-[#222222]">
+    <div class="flex items-center justify-between border-b border-black/[0.07] px-5 py-3.5">
+      <h2 id="opt-drawer-title" class="text-base font-bold text-[#18181B]">
         压缩为单轮提示词
-      </h1>
+      </h2>
       <form method="dialog">
-        <button type="submit" class="fc-btn fc-btn-sm">关闭</button>
+        <button type="submit" class="fc-btn fc-btn-secondary fc-btn-sm">关闭</button>
       </form>
     </div>
 

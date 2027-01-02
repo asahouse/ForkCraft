@@ -51,12 +51,12 @@ defineExpose({ reload, setViewport })
 </script>
 
 <template>
-  <section class="fc-sandbox overflow-hidden rounded-[3px] border border-[#E8E8E8] bg-white">
-    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8E8E8] bg-[#FAFAFA] px-3 py-2">
+  <section class="fc-sandbox overflow-hidden rounded-[6px] border border-black/[0.08] bg-white">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.07] bg-[#FAF9F6] px-3 py-2">
       <div class="flex min-w-0 items-center gap-2 text-xs">
         <span class="h-2 w-2 shrink-0 rounded-full bg-[#16A34A]"></span>
-        <span class="font-semibold text-[#222222]">在线运行</span>
-        <span v-if="caption" class="fc-num truncate text-[#858585]">{{ caption }}</span>
+        <span class="font-semibold text-[#18181B]">在线运行</span>
+        <span v-if="caption" class="fc-num truncate text-[#8A8A93]">{{ caption }}</span>
       </div>
 
       <div class="flex items-center gap-1.5 text-xs">
@@ -80,7 +80,7 @@ defineExpose({ reload, setViewport })
         </button>
         <button
           type="button"
-          class="fc-sandbox-btn border-[#DADADA] text-[#606060] hover:border-[#BCBCBC] hover:text-[#222222]"
+          class="fc-sandbox-btn border-[#DCDAD4] text-[#52525B] hover:border-[#C7C4BC] hover:text-[#18181B]"
           @click="reload"
         >
           重跑
@@ -88,11 +88,16 @@ defineExpose({ reload, setViewport })
       </div>
     </div>
 
-    <div class="flex justify-center bg-[#F9F9F9] p-3 sm:p-4">
+    <div class="flex justify-center bg-[#F7F6F3] p-3 sm:p-4">
       <div
         v-if="hasRemoteSrc || hasSrcdoc"
-        class="overflow-hidden rounded-[3px] border border-[#E8E8E8] bg-white transition-[width] duration-200"
-        :class="viewportMode === 'mobile' ? 'h-[620px] w-[375px] max-w-full' : 'h-[460px] w-full'"
+        class="overflow-hidden bg-white transition-all duration-200"
+        :class="viewportMode === 'mobile'
+          ? 'rounded-[14px] border border-black/[0.14] shadow-[0_6px_24px_rgba(24,24,27,0.1)] ring-4 ring-black/[0.04]'
+          : 'rounded-[6px] border border-black/[0.08]'"
+        :style="viewportMode === 'mobile'
+          ? { width: '375px', maxWidth: '100%', height: '620px' }
+          : { width: '100%', height: '480px' }"
       >
         <iframe
           v-if="hasRemoteSrc"
@@ -126,29 +131,29 @@ defineExpose({ reload, setViewport })
 <style scoped>
 .fc-sandbox-btn {
   border: 1px solid transparent;
-  border-radius: 3px;
+  border-radius: 6px;
   padding: 3px 9px;
   font-size: 12px;
   font-weight: 600;
   line-height: 1.5;
   background: transparent;
-  color: #606060;
+  color: #52525b;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .fc-sandbox-btn:hover {
-  background: #f0f0f0;
-  color: #222222;
+  background: #eceae4;
+  color: #18181b;
 }
 
 .fc-sandbox-btn-active {
-  background: #222222;
+  background: #18181b;
   color: #ffffff;
 }
 
 .fc-sandbox-btn-active:hover {
-  background: #222222;
+  background: #18181b;
   color: #ffffff;
 }
 </style>

@@ -220,6 +220,7 @@ function textBlocks(slot: CompareSlot): TextBlock[] {
 
 function canRenderPreview(slot: CompareSlot): boolean {
   if (!slot.artifact) return false
+  if (slot.artifact.demo_srcdoc && !slot.artifact.sandbox_url) return true
   return validateSandboxUrl(slot.artifact.sandbox_url, props.sandboxOrigin)
 }
 
@@ -279,30 +280,18 @@ function diffSign(row: DiffRow): string {
         :key="slot.slot_id"
         class="min-w-0 flex flex-col overflow-hidden rounded-[8px] border border-black/[0.07] bg-white"
       >
-        <header class="border-b border-black/[0.06] bg-[#FAF9F6] px-3.5 py-3">
-          <div class="flex flex-wrap items-center gap-1.5">
+        <div class="border-b border-black/[0.06] bg-[#FAF9F6] px-3.5 py-3">
+          <div class="flex items-center gap-1.5">
             <ModelCostBadge
               :model-name="slot.model_name"
               :cost="slot.metrics ? slot.metrics.est_cost_cny : null"
               size="sm"
             />
-            <span class="min-w-0 truncate text-xs font-semibold text-[#18181B]" :title="slot.model_name">
+            <span class="min-w-0 flex-1 truncate text-xs font-semibold text-[#18181B]" :title="slot.model_name">
               {{ displayModelName(slot.model_name) }}
             </span>
             <span
-              v-if="isCheapest(slot)"
-              class="fc-badge bg-[#ECFDF5] px-1.5 text-[10px] font-semibold text-[#15803D]"
-            >
-              成本最低
-            </span>
-            <span
-              v-if="isFastest(slot)"
-              class="fc-badge bg-[#FFF1F2] px-1.5 text-[10px] font-semibold text-[#E5484D]"
-            >
-              最快
-            </span>
-            <span
-              class="fc-badge ml-auto flex items-center gap-1 px-1.5 text-[10px] font-semibold"
+              class="fc-badge shrink-0 flex items-center gap-1 px-1.5 text-[10px] font-semibold"
               :class="STATUS_CLASS[slot.status]"
             >
               <span class="h-1.5 w-1.5 rounded-full" :class="statusDotClass(slot.status)"></span>
@@ -310,9 +299,25 @@ function diffSign(row: DiffRow): string {
             </span>
           </div>
 
-          <p class="mt-1 text-[11px] text-[#8A8A93]">
-            {{ slot.provider_label }}
-          </p>
+          <div class="mt-1.5 flex min-h-[20px] items-center justify-between gap-2">
+            <p class="truncate text-[11px] text-[#8A8A93]">
+              {{ slot.provider_label }}
+            </p>
+            <div class="flex shrink-0 items-center gap-1">
+              <span
+                v-if="isCheapest(slot)"
+                class="fc-badge bg-[#ECFDF5] px-1.5 text-[10px] font-semibold text-[#15803D]"
+              >
+                成本最低
+              </span>
+              <span
+                v-if="isFastest(slot)"
+                class="fc-badge bg-[#FFF1F2] px-1.5 text-[10px] font-semibold text-[#E5484D]"
+              >
+                最快
+              </span>
+            </div>
+          </div>
 
           <dl v-if="slot.metrics" class="mt-3 grid grid-cols-3 gap-2 text-[11px]">
             <div class="rounded-[5px] bg-white px-2.5 py-1.5">
@@ -342,12 +347,12 @@ function diffSign(row: DiffRow): string {
 
           <div
             v-if="slot.error"
-            class="mt-2.5 rounded-[3px] border border-[#F5C2C2] bg-[#FEF2F2] px-2.5 py-2 text-[11px] leading-relaxed text-[#991B1B]"
+            class="mt-2.5 rounded-[6px] border border-[#F5C2C2] bg-[#FEF2F2] px-2.5 py-2 text-[11px] leading-relaxed text-[#991B1B]"
           >
             <span class="fc-num font-semibold">{{ slot.error.code }}</span>
             <span> · {{ slot.error.message }}</span>
           </div>
-        </header>
+        </div>
 
         <div class="flex min-w-0 flex-1 flex-col p-3">
           <!-- 效果预览 -->
@@ -355,6 +360,7 @@ function diffSign(row: DiffRow): string {
             <SandboxFrame
               v-if="canRenderPreview(slot) && slot.artifact"
               :src="slot.artifact.sandbox_url"
+              :srcdoc="slot.artifact.demo_srcdoc || ''"
               :caption="displayModelName(slot.model_name)"
               :title="`${displayModelName(slot.model_name)} 作品在线预览`"
             />

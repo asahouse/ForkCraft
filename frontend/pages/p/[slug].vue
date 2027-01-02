@@ -934,12 +934,32 @@ watch(
   { immediate: true }
 )
 
+const favoriteFeedback = ref('')
+
+watch(authUser, (user, prevUser) => {
+  if (user && !prevUser) {
+    void refreshDetail()
+    if (project.value?.id && !togglingFavorite.value) void loadFavoriteState(project.value.id)
+  } else if (!user && prevUser) {
+    favorited.value = false
+  }
+})
+
 async function handleToggleFavorite() {
   if (togglingFavorite.value) return
+  favoriteFeedback.value = ''
   const p = project.value
-  if (!p || usingDemoFallback.value || !UUID_RE.test(p.id || '')) return
+  if (!p || usingDemoFallback.value || !UUID_RE.test(p.id || '')) {
+    favoriteFeedback.value = '示例作品暂不支持收藏，可浏览社区公开作品进行收藏。'
+    return
+  }
   if (!authUser.value) {
-    openAuthModal()
+    openAuthModal({
+      reason: '登录后即可收藏该作品，随时在「我的作品 → 我的收藏」回看。',
+      onSuccess: () => {
+        void handleToggleFavorite()
+      }
+    })
     return
   }
   togglingFavorite.value = true
@@ -953,7 +973,12 @@ async function handleToggleFavorite() {
       | ApiEnvelope<{ favorited?: boolean; is_favorited?: boolean; count?: number; favorite_count?: number; favoriteCount?: number }>
       | null
     if (response.status === 401 || body?.code === 40101) {
-      openAuthModal()
+      openAuthModal({
+        reason: '登录状态已过期，重新登录后将自动完成收藏。',
+        onSuccess: () => {
+          void handleToggleFavorite()
+        }
+      })
       return
     }
     if (response.ok && body?.code === 0) {
@@ -970,9 +995,11 @@ async function handleToggleFavorite() {
       } else {
         favoriteCount.value = Math.max(0, favoriteCount.value + (nextFavorited ? 1 : -1))
       }
+    } else {
+      favoriteFeedback.value = body?.message || '收藏操作失败，请稍后重试。'
     }
   } catch {
-    // 静默失败，保持当前状态
+    favoriteFeedback.value = '网络异常，收藏操作暂未生效，请稍后重试。'
   } finally {
     togglingFavorite.value = false
   }
@@ -1012,7 +1039,12 @@ async function handleFork() {
     return
   }
   if (!authUser.value) {
-    openAuthModal()
+    openAuthModal({
+      reason: '登录后将自动复刻该作品到你的空间，并进入对比实验室换模型测试。',
+      onSuccess: () => {
+        void handleFork()
+      }
+    })
     return
   }
   forking.value = true
@@ -1031,7 +1063,12 @@ async function handleFork() {
       body = null
     }
     if (response.status === 401 || body?.code === 40101) {
-      openAuthModal()
+      openAuthModal({
+        reason: '登录状态已过期，重新登录后将自动完成复刻。',
+        onSuccess: () => {
+          void handleFork()
+        }
+      })
       return
     }
     if (response.ok && body?.code === 0 && body.data?.project_id) {
@@ -1181,6 +1218,14 @@ useSeoMeta({
         }}
       </p>
       <div class="mt-2 flex flex-wrap items-center justify-center gap-2">
+        <button
+          v-if="isNotFound && !authUser"
+          type="button"
+          class="fc-btn fc-btn-primary px-4 py-2 text-sm"
+          @click="openAuthModal({ reason: '如果这是私有作品链接，登录后即可立即查看。', onSuccess: () => void refreshDetail() })"
+        >
+          登录账号查看
+        </button>
         <button
           v-if="isUnavailable"
           type="button"
@@ -1382,7 +1427,14 @@ useSeoMeta({
                 <span>{{ favorited ? '已收藏' : '收藏' }}</span>
                 <span v-if="favoriteCount > 0" class="fc-num ml-0.5">{{ favoriteCount }}</span>
               </button>
-              <span v-if="forkError" class="text-xs text-[#DC2626]">{{ forkError }}</span>
+              <NuxtLink
+                v-if="project.is_owner && UUID_RE.test(project.id || '')"
+                :to="`/studio/${encodeURIComponent(project.id)}`"
+                class="fc-btn fc-btn-secondary px-4 py-2 text-sm"
+              >
+                进入对比实验室
+              </NuxtLink>
+              <span v-if="forkError || favoriteFeedback" class="text-xs text-[#DC2626]" role="status">{{ forkError || favoriteFeedback }}</span>
               <span class="inline-flex items-center gap-1.5 text-xs text-[#8A8A93]">
                 <span>使用模型</span>
                 <ModelCostBadge :model-name="primaryModelName" :cost="totalCostCNY" size="md" />

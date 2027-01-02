@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthModal } from '~/composables/useAuth'
 import { useByok } from '~/composables/useByok'
 import { useReplayStream } from '~/composables/useReplayStream'
+import { DEMO_SOLAR_V1_HTML, DEMO_SOLAR_V2_HTML } from '~/utils/demoSolar'
 import { estimateTokens, summarizeNodeContent } from '~/utils/studio'
 import type { CompareSlot, StudioTreeNode } from '~/utils/studio'
 import type { CompressPayload } from '~/components/OptimizeDrawer.vue'
@@ -98,12 +99,169 @@ const selectedOptions = computed(() =>
   MODEL_OPTIONS.filter((item) => selectedModelIds.value.includes(item.id))
 )
 
-const projectTitle = ref('AI 对话作品对比')
+const isDemoMode = computed(() => !projectId.value || projectId.value === 'demo')
+const projectSlug = ref('')
+const projectTitle = ref('3D 交互太阳系网页对比')
+const projectLoading = ref(false)
 const battleOpen = ref(false)
 const shareUrl = computed(() => {
   if (typeof window === 'undefined') return ''
-  return `${window.location.origin}/studio/${encodeURIComponent(projectId.value || 'demo')}`
+  if (isDemoMode.value) return `${window.location.origin}/p/solar-system-3d`
+  if (projectSlug.value) return `${window.location.origin}/p/${encodeURIComponent(projectSlug.value)}`
+  return `${window.location.origin}/studio/${encodeURIComponent(projectId.value)}`
 })
+
+const hasCompletedCompare = computed(() =>
+  slots.value.some((slot) => slot.metrics !== null || slot.content.trim() !== '' || slot.artifact !== null)
+)
+
+function buildDemoShowcaseSlots(): CompareSlot[] {
+  const demoMap: Record<string, Partial<CompareSlot>> = {
+    'deepseek-v3': {
+      status: 'done',
+      reasoning: '采用单文件 Canvas 2D 透视投影，将轨道矩阵与鼠标拖拽事件解耦，兼顾 375px 窄屏与零外部脚本依赖。',
+      content: `已完成零依赖单文件 3D 太阳系实现，重点优化了深空星尘渲染、拖拽旋转与移动端触控缩放。\n\n\`\`\`html\n${DEMO_SOLAR_V2_HTML}\n\`\`\``,
+      artifact: {
+        artifact_id: 'demo-deepseek-v3',
+        artifact_type: 'html',
+        sandbox_url: '',
+        demo_srcdoc: DEMO_SOLAR_V2_HTML
+      },
+      metrics: {
+        assistant_node_id: 'demo-node-deepseek',
+        token_in: 612,
+        token_out: 1480,
+        ttft_ms: 480,
+        latency_ms: 3120,
+        cost_credits: 1,
+        est_cost_cny: 0.011,
+        model_filing_no: ''
+      }
+    },
+    'qwen-max': {
+      status: 'done',
+      reasoning: '先建立自适应 DPR 画布和太阳系轨道参数表，再增加行星悬停提示与右上角重置视角按钮。',
+      content: `已重构为单文件 HTML + Canvas 方案，补充了高分屏 DPR 适配与清晰的行星参数标注面板。\n\n\`\`\`html\n${DEMO_SOLAR_V2_HTML.replace('3D 交互太阳系', '通义 3D 太阳系视图')}\n\`\`\``,
+      artifact: {
+        artifact_id: 'demo-qwen-max',
+        artifact_type: 'html',
+        sandbox_url: '',
+        demo_srcdoc: DEMO_SOLAR_V2_HTML
+      },
+      metrics: {
+        assistant_node_id: 'demo-node-qwen',
+        token_in: 612,
+        token_out: 1620,
+        ttft_ms: 540,
+        latency_ms: 3480,
+        cost_credits: 2,
+        est_cost_cny: 0.019,
+        model_filing_no: ''
+      }
+    },
+    'doubao-pro': {
+      status: 'done',
+      reasoning: '优先保证首帧速度与轻量化结构，使用精简循环绘制 8 颗行星轨道并保留基础缩放交互。',
+      content: `已生成轻量单文件太阳系版本，首字与整包生成耗时最短，代码体积紧凑便于二次改造。\n\n\`\`\`html\n${DEMO_SOLAR_V1_HTML}\n\`\`\``,
+      artifact: {
+        artifact_id: 'demo-doubao-pro',
+        artifact_type: 'html',
+        sandbox_url: '',
+        demo_srcdoc: DEMO_SOLAR_V1_HTML
+      },
+      metrics: {
+        assistant_node_id: 'demo-node-doubao',
+        token_in: 612,
+        token_out: 1120,
+        ttft_ms: 340,
+        latency_ms: 2290,
+        cost_credits: 1,
+        est_cost_cny: 0.014,
+        model_filing_no: ''
+      }
+    }
+  }
+  const saved = byok.load()
+  return selectedOptions.value.map((opt, idx) => {
+    const preset = demoMap[opt.id]
+    return {
+      slot_id: `slot_${idx}`,
+      provider: opt.provider,
+      provider_label: opt.provider_label,
+      model_name: opt.id === 'byok' && saved?.model_name ? saved.model_name : opt.model_name,
+      status: preset?.status || 'done',
+      reasoning: preset?.reasoning || '按提示词生成零依赖单文件实现并适配窄屏视口。',
+      content: preset?.content || `已完成单文件交互实现。\n\n\`\`\`html\n${DEMO_SOLAR_V1_HTML}\n\`\`\``,
+      artifact: preset?.artifact || {
+        artifact_id: `demo-${opt.id}`,
+        artifact_type: 'html',
+        sandbox_url: '',
+        demo_srcdoc: DEMO_SOLAR_V1_HTML
+      },
+      metrics: preset?.metrics || {
+        assistant_node_id: `demo-node-${opt.id}`,
+        token_in: 612,
+        token_out: 1240,
+        ttft_ms: 420,
+        latency_ms: 2680,
+        cost_credits: 1,
+        est_cost_cny: 0.015,
+        model_filing_no: ''
+      },
+      error: null
+    }
+  })
+}
+
+const DEMO_JUDGE_RESULT = {
+  winner_node_id: 'demo-node-deepseek',
+  battle_card_headline: 'DeepSeek-V3 成本最低且完整实现拖拽缩放与 375px 适配，性价比最优',
+  prompt_diagnosis: {
+    weaknesses: ['未明确指定行星公转速度倍率与暂停/继续控制'],
+    suggested_prompt_diff: '+ 增加速度倍率滑块（0.5x–4x）与空格键暂停/继续轨道动画'
+  },
+  model_rankings: [
+    {
+      node_id: 'demo-node-deepseek',
+      model_name: 'DeepSeek-V3',
+      overall_score: 9.2,
+      dimensions: {
+        instruction_following: 9.5,
+        visual_or_structure_quality: 9.2,
+        completeness_and_edge_cases: 9.0,
+        conciseness: 9.0,
+        cost_efficiency: 9.6
+      },
+      verdict: '单次成本最低（¥0.011），星尘背景与拖拽缩放流畅，移动端无溢出。'
+    },
+    {
+      node_id: 'demo-node-qwen',
+      model_name: 'Qwen-Max',
+      overall_score: 9.0,
+      dimensions: {
+        instruction_following: 9.4,
+        visual_or_structure_quality: 9.3,
+        completeness_and_edge_cases: 9.2,
+        conciseness: 8.6,
+        cost_efficiency: 8.4
+      },
+      verdict: '标注面板信息最完整，结构工整，但单次成本较 DeepSeek-V3 高约 72%。'
+    },
+    {
+      node_id: 'demo-node-doubao',
+      model_name: 'Doubao-1.5-Pro',
+      overall_score: 8.4,
+      dimensions: {
+        instruction_following: 8.5,
+        visual_or_structure_quality: 8.0,
+        completeness_and_edge_cases: 8.2,
+        conciseness: 9.1,
+        cost_efficiency: 9.0
+      },
+      verdict: '首字与整包速度最快（2.29s），代码精简，但缺少深空星尘细节。'
+    }
+  ]
+}
 
 const battleModels = computed<BattleCardModel[]>(() => {
   const rankings = judgeResult.value?.model_rankings || []
@@ -139,24 +297,42 @@ const battleModels = computed<BattleCardModel[]>(() => {
   })
 })
 
+function resetPendingSlots(targetStatus: 'idle' | 'error' = 'idle') {
+  for (const s of slots.value) {
+    if (s.status === 'queued' || s.status === 'streaming') {
+      s.status = targetStatus
+    }
+  }
+}
+
 const replay = useReplayStream({
   apiBase: apiBase.value,
   sandboxOrigin: sandboxOrigin.value,
   onUnauthorized: () => {
-    statusBanner.value = { type: 'warn', text: '请先登录后再发起多模型并发对比。' }
-    openAuthModal()
+    resetPendingSlots('idle')
+    statusBanner.value = { type: 'warn', text: '请先登录后再发起真实模型并发对比，已填写的提示词会自动保留。' }
+    openAuthModal({
+      reason: '登录后即可并发运行你的提示词，并排对比多款模型的真实效果与成本。',
+      onSuccess: () => {
+        void runCompare()
+      }
+    })
   },
   onInsufficientCredits: (message) => {
+    resetPendingSlots('idle')
     statusBanner.value = { type: 'warn', text: message || '平台积分余额不足，请前往「账号与密钥」兑换卡密，或切换为「使用我的 API Key」。' }
   },
   onRateLimited: () => {
+    resetPendingSlots('idle')
     statusBanner.value = { type: 'warn', text: '当前已有正在运行的对比任务，请等待完成或点击「停止」。' }
   },
   onHttpError: (_status, code, message) => {
+    resetPendingSlots('error')
     if (code === 40101 || code === 40201 || code === 42901) return
     statusBanner.value = { type: 'error', text: message || '发起对比失败，请稍后重试。' }
   },
   onNetworkError: () => {
+    resetPendingSlots('error')
     statusBanner.value = { type: 'error', text: '网络连接中断，请检查网络或服务状态后重试。' }
   }
 })
@@ -201,6 +377,31 @@ async function runCompare() {
   }
   if (selectedOptions.value.length === 0) {
     statusBanner.value = { type: 'warn', text: '请至少选择 1 个目标模型。' }
+    return
+  }
+
+  if (isDemoMode.value) {
+    const demoSlots = buildDemoShowcaseSlots()
+    slots.value = demoSlots.map((slot) => ({ ...slot, status: 'streaming' as const }))
+    await new Promise((resolve) => setTimeout(resolve, 260))
+    slots.value = demoSlots
+    judgeResult.value = DEMO_JUDGE_RESULT
+    statusBanner.value = {
+      type: 'info',
+      text: authUser.value
+        ? '当前为示例沙盒演示；如需用真实模型对比自定义提示词，请从任意公开作品点「复刻」或先「发布作品」进入专属实验室。'
+        : '已为你模拟演示 3 路模型并发对比结果；登录后上传或复刻任意作品，即可发起真实多模型对比。'
+    }
+    return
+  }
+
+  if (!authUser.value) {
+    openAuthModal({
+      reason: '登录后即可并发运行你的提示词，已填写的内容会自动保留。',
+      onSuccess: () => {
+        void runCompare()
+      }
+    })
     return
   }
 
@@ -337,7 +538,45 @@ function buildSingleByokHeader(): string {
   return byok.buildByokHeader({ optimize: { base_url: saved.base_url, api_key: saved.api_key } })
 }
 
+function openBattleExport() {
+  if (!hasCompletedCompare.value) {
+    statusBanner.value = { type: 'warn', text: '请先完成至少一轮模型对比，再导出对比战报长图。' }
+    return
+  }
+  battleOpen.value = true
+}
+
 async function handleCompress() {
+  if (compressLoading.value) return
+  if (isDemoMode.value) {
+    compressOpen.value = true
+    compressLoading.value = false
+    compressError.value = ''
+    compressResult.value = {
+      optimized_system_prompt: '你是资深前端图形工程师，仅输出零外部依赖的单文件 HTML + Canvas 交互网页。',
+      optimized_user_prompt: '请用单文件 HTML + Canvas 2D 实现深空 3D 太阳系轨道动画：支持鼠标拖拽旋转与滚轮缩放、右上角重置视角按钮、深空星尘背景，并在 375px 手机屏幕下无横向滚动条。',
+      removed_noise_summary: [
+        '移除第 1 轮草稿中引入外部 CDN 导致加载失败的试错上下文',
+        '合并多次补充的移动端 375px 与视角重置约束为一次性明确规格'
+      ],
+      estimated_token_saving_pct: 76,
+      key_constraints_preserved: [
+        '零外部脚本依赖的单文件 HTML + Canvas 2D 实现',
+        '鼠标拖拽旋转、滚轮缩放与右上角重置视角按钮',
+        '375px 手机屏幕自适应且无横向滚动条'
+      ]
+    }
+    return
+  }
+  if (!authUser.value) {
+    openAuthModal({
+      reason: '登录后即可使用 AI 压缩冗余上下文，生成单轮直出提示词。',
+      onSuccess: () => {
+        void handleCompress()
+      }
+    })
+    return
+  }
   compressOpen.value = true
   compressLoading.value = true
   compressError.value = ''
@@ -354,12 +593,21 @@ async function handleCompress() {
       method: 'POST',
       credentials: 'include',
       headers,
-      body: JSON.stringify({ target_node_id: lastNodeId, mode: billingMode.value })
+      body: JSON.stringify({
+        target_node_id: lastNodeId,
+        mode: billingMode.value,
+        model_name: billingMode.value === 'byok' ? (saved?.model_name || selectedOptions.value[0]?.model_name || '') : undefined
+      })
     })
     const payload = await res.json().catch(() => null)
     if (res.status === 401 || payload?.code === 40101) {
       compressOpen.value = false
-      openAuthModal()
+      openAuthModal({
+        reason: '登录后即可使用 AI 压缩冗余上下文。',
+        onSuccess: () => {
+          void handleCompress()
+        }
+      })
       return
     }
     if (!res.ok || payload?.code !== 0 || !payload?.data) {
@@ -376,13 +624,31 @@ async function handleCompress() {
 
 function applyCompressedPrompt(payload: CompressPayload) {
   compressOpen.value = false
-  promptText.value = payload.optimized_user_prompt
+  const sysPrefix = payload.optimized_system_prompt?.trim()
+    ? `【系统设定】${payload.optimized_system_prompt.trim()}\n\n`
+    : ''
+  promptText.value = `${sysPrefix}${payload.optimized_user_prompt}`
+  anchorMode.value = 'fresh'
   prunedNodeIds.value = upstreamNodes.value.map((n) => n.id)
   branchLabel.value = 'oneshot-v1'
-  statusBanner.value = { type: 'info', text: '已载入压缩后的单轮提示词并剔除历史冗余轮次，点击「并发运行」即可验收。' }
+  statusBanner.value = { type: 'info', text: '已载入压缩后的单轮提示词并切换为「从零开始」，点击「开始对比」即可验收。' }
 }
 
 async function handleJudge() {
+  if (isDemoMode.value) {
+    judgeResult.value = DEMO_JUDGE_RESULT
+    statusBanner.value = { type: 'info', text: '已展示 3 路示例结果的 5 维 AI 评分与改进建议。' }
+    return
+  }
+  if (!authUser.value) {
+    openAuthModal({
+      reason: '登录后即可发起 AI 5 维评分与提示词诊断。',
+      onSuccess: () => {
+        void handleJudge()
+      }
+    })
+    return
+  }
   const candidateIds = slots.value
     .map((s) => s.metrics?.assistant_node_id || '')
     .filter(Boolean)
@@ -392,6 +658,7 @@ async function handleJudge() {
   }
   judging.value = true
   statusBanner.value = null
+  const saved = byok.load()
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (billingMode.value === 'byok') {
     const hdr = buildSingleByokHeader()
@@ -402,11 +669,20 @@ async function handleJudge() {
       method: 'POST',
       credentials: 'include',
       headers,
-      body: JSON.stringify({ candidate_node_ids: candidateIds, mode: billingMode.value })
+      body: JSON.stringify({
+        candidate_node_ids: candidateIds,
+        mode: billingMode.value,
+        model_name: billingMode.value === 'byok' ? (saved?.model_name || selectedOptions.value[0]?.model_name || '') : undefined
+      })
     })
     const payload = await res.json().catch(() => null)
     if (res.status === 401 || payload?.code === 40101) {
-      openAuthModal()
+      openAuthModal({
+        reason: '登录后即可发起 AI 5 维评分。',
+        onSuccess: () => {
+          void handleJudge()
+        }
+      })
       return
     }
     if (!res.ok || payload?.code !== 0 || !payload?.data) {
@@ -421,20 +697,36 @@ async function handleJudge() {
   }
 }
 
-onMounted(async () => {
-  byokSaved.value = Boolean(byok.load())
-  slots.value = buildInitialSlots()
-
-  // 尝试从公开详情接口拉取当前项目真实上游节点（失败时保留示例节点方便预览）
-  if (!projectId.value || projectId.value === 'demo') return
+async function loadStudioProject(options?: { preserveDraft?: boolean }) {
+  const preserveDraft = Boolean(options?.preserveDraft)
+  if (isDemoMode.value) {
+    slots.value = buildDemoShowcaseSlots()
+    judgeResult.value = DEMO_JUDGE_RESULT
+    return
+  }
+  projectLoading.value = true
+  if (!preserveDraft) {
+    promptText.value = ''
+    slots.value = buildInitialSlots()
+  }
   try {
     const res = await fetch(`${apiBase.value}/v1/public/projects/${encodeURIComponent(projectId.value)}`, {
       credentials: 'include'
     })
-    if (!res.ok) return
+    if (!res.ok) {
+      if (res.status === 404 && !authUser.value) {
+        statusBanner.value = { type: 'warn', text: '该作品为私密草稿或需登录后查看，请登录创作者账号继续实验。' }
+      } else if (res.status === 404) {
+        statusBanner.value = { type: 'error', text: '未找到该作品或你暂无访问权限，请返回「我的作品」重新选择。' }
+      }
+      return
+    }
     const payload = await res.json()
     if (typeof payload?.data?.title === 'string' && payload.data.title.trim()) {
       projectTitle.value = payload.data.title.trim()
+    }
+    if (typeof payload?.data?.slug === 'string' && payload.data.slug.trim()) {
+      projectSlug.value = payload.data.slug.trim()
     }
     const nodes = payload?.data?.conversation_nodes ?? payload?.data?.nodes
     if (Array.isArray(nodes) && nodes.length > 0) {
@@ -451,8 +743,28 @@ onMounted(async () => {
       })
     }
   } catch {
-    // 忽略读取失败，保留默认上游节点
+    statusBanner.value = { type: 'warn', text: '加载作品上下文失败，请刷新重试。' }
+  } finally {
+    projectLoading.value = false
   }
+}
+
+watch(authUser, (user, prevUser) => {
+  if (user && !prevUser && !isDemoMode.value) {
+    statusBanner.value = null
+    void loadStudioProject({ preserveDraft: true })
+  }
+})
+
+watch(projectId, () => {
+  statusBanner.value = null
+  projectSlug.value = ''
+  void loadStudioProject({ preserveDraft: false })
+})
+
+onMounted(() => {
+  byokSaved.value = Boolean(byok.load())
+  void loadStudioProject()
 })
 </script>
 
@@ -468,16 +780,42 @@ onMounted(async () => {
         <InfoHint text="从任意历史轮次分叉，裁剪冗余上下文后并发运行最多 3 个模型并排对比效果与花费。" />
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <button type="button" class="fc-btn fc-btn-secondary fc-btn-sm" @click="battleOpen = true">
+        <NuxtLink
+          v-if="projectSlug"
+          :to="`/p/${encodeURIComponent(projectSlug)}`"
+          class="fc-btn fc-btn-secondary fc-btn-sm"
+        >
+          作品详情
+        </NuxtLink>
+        <span
+          v-else-if="isDemoMode"
+          class="fc-badge bg-[#FEF3C7] text-[#92400E]"
+        >
+          可交互示例
+        </span>
+        <button
+          type="button"
+          class="fc-btn fc-btn-secondary fc-btn-sm"
+          :disabled="!hasCompletedCompare"
+          @click="openBattleExport"
+        >
           导出战报
         </button>
         <button type="button" class="fc-btn fc-btn-secondary fc-btn-sm" :disabled="judging || replay.isStreaming.value" @click="handleJudge">
           {{ judging ? '评分中…' : 'AI 评分' }}
         </button>
-        <button type="button" class="fc-btn fc-btn-secondary fc-btn-sm" :disabled="replay.isStreaming.value" @click="handleCompress">
-          压缩提示词
+        <button type="button" class="fc-btn fc-btn-secondary fc-btn-sm" :disabled="compressLoading || replay.isStreaming.value" @click="handleCompress">
+          {{ compressLoading ? '压缩中…' : '压缩提示词' }}
         </button>
       </div>
+    </div>
+
+    <div
+      v-if="projectLoading"
+      class="mb-4 rounded-[6px] border border-black/[0.07] bg-white px-3.5 py-2.5 text-xs text-[#71717A]"
+      role="status"
+    >
+      正在加载作品上游对话上下文…
     </div>
 
     <div
@@ -533,6 +871,7 @@ onMounted(async () => {
               type="button"
               class="fc-btn fc-btn-sm"
               :class="selectedModelIds.includes(opt.id) ? '!border-[#E5484D] !bg-[#FFF5F5] !text-[#BE123C] ring-1 ring-[#E5484D]/20' : 'fc-btn-secondary'"
+              :aria-pressed="selectedModelIds.includes(opt.id)"
               :disabled="replay.isStreaming.value"
               @click="toggleModel(opt.id)"
             >
@@ -556,6 +895,7 @@ onMounted(async () => {
                 :class="anchorMode === mode.id
                   ? 'bg-white font-semibold text-[#18181B] shadow-sm'
                   : 'text-[#52525B] hover:text-[#18181B]'"
+                :aria-pressed="anchorMode === mode.id"
                 :disabled="replay.isStreaming.value"
                 @click="anchorMode = mode.id as any"
               >

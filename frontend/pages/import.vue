@@ -401,8 +401,14 @@ async function submitImport() {
     }
 
     if (response.status === 401 || body?.code === 40101) {
-      submitError.value = '请先登录后再创建私有作品，登录后将保留当前已填写的内容。'
-      openAuthModal()
+      submitError.value = '请先登录后再创建私有作品，登录后将自动继续提交。'
+      openAuthModal({
+        reason: '登录后将自动保存当前已脱敏的作品，你填写的内容不会丢失。',
+        onSuccess: () => {
+          submitError.value = ''
+          void submitImport()
+        }
+      })
       return
     }
 
