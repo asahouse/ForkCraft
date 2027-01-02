@@ -66,7 +66,7 @@ interface LinkAssistState {
 
 const MAX_FILE_SIZE = 20 * 1024 * 1024
 const ALLOWED_EXTENSIONS = ['.json', '.md', '.txt', '.html', '.htm']
-const LINK_FETCH_TIMEOUT_MS = 12000
+const LINK_FETCH_TIMEOUT_MS = 25000
 const QUICK_CHAT_IDS: UCASSourcePlatform[] = ['deepseek', 'doubao', 'kimi', 'qwen', 'zhipu', 'yuanbao']
 
 const modes: { id: ImportSourceMode; label: string }[] = [
@@ -883,7 +883,7 @@ function useSample() {
           :disabled="fetchingLink || !linkInput.trim()"
           @click="submitLink"
         >
-          {{ fetchingLink ? '安全解析中…' : '分析并抓取链接 →' }}
+          {{ fetchingLink ? '智能解析中（支持动态渲染）…' : '分析并抓取链接 →' }}
         </button>
       </div>
 

@@ -40,8 +40,16 @@ type ImportLinkHandler struct {
 	clients map[string]*rateBucket
 }
 
-func NewImportLinkHandler() *ImportLinkHandler {
-	return newImportLinkHandler(linkfetch.FetchAndExtract)
+// NewImportLinkHandler creates the handler with an optional internal renderer
+// sidecar URL used for non-SSR SPA fallback extraction.
+func NewImportLinkHandler(rendererURL ...string) *ImportLinkHandler {
+	renderer := ""
+	if len(rendererURL) > 0 {
+		renderer = strings.TrimSpace(rendererURL[0])
+	}
+	return newImportLinkHandler(func(ctx context.Context, rawURL string) (*linkfetch.FetchResult, error) {
+		return linkfetch.FetchAndExtractWithRenderer(ctx, rawURL, renderer)
+	})
 }
 
 func newImportLinkHandler(fetch linkFetcherFunc) *ImportLinkHandler {

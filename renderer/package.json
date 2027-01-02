@@ -1,0 +1,13 @@
+{
+  "name": "forkcraft-link-renderer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated headless Chromium renderer sidecar for public SPA share links",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.52.0"
+  }
+}

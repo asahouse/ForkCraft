@@ -66,7 +66,7 @@ func main() {
 
 	authHandler := auth.NewHandler(pool, cfg)
 	importHandler := handler.NewImportHandler(pool)
-	importLinkHandler := handler.NewImportLinkHandler()
+	importLinkHandler := handler.NewImportLinkHandler(strings.TrimSpace(os.Getenv("LINK_RENDERER_URL")))
 	moderator := redactor.NewModeratorFromEnv(cfg.ModerationMock)
 	visibilityHandler := handler.NewVisibilityHandlerWithModerator(pool, cfg, moderator)
 	publicHandler := handler.NewPublicHandler(pool, cfg)
