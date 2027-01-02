@@ -458,7 +458,7 @@ onMounted(() => {
             <div v-if="ledgerLoading && ledgerItems.length === 0" class="fc-subpanel px-3 py-4 text-center text-xs text-[#8A8A93]">
               正在加载积分流水…
             </div>
-            <div v-else-if="ledgerItems.length === 0" class="fc-subpanel px-3 py-4 text-center text-xs text-[#8A8A93]">
+            <div v-else-if="ledgerItems.length === 0 && !ledgerError" class="fc-subpanel px-3 py-4 text-center text-xs text-[#8A8A93]">
               暂无收支记录
             </div>
             <div v-else class="min-w-0 overflow-x-auto">

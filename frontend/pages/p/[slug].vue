@@ -52,15 +52,20 @@ function buildDetailUrl(): string {
   return `${prefix}/${encodeURIComponent(slug.value)}`
 }
 
-// SSR 端转发浏览器 cookie：私有草稿对作者本人可见；retry:0 避免 404 页面被重试拖慢。
+// SSR 端转发浏览器 cookie：私有草稿对作者本人可见；内置演示 slug 直接返回本地演示，避免无效 404 请求。
 const { data: detailRes, error: detailError, pending: detailPending, refresh: refreshDetail } = await useAsyncData<ApiEnvelope<PublicProject>>(
   () => `public-project-${slug.value}`,
-  () =>
-    $fetch<ApiEnvelope<PublicProject>>(buildDetailUrl(), {
+  async () => {
+    const builtInDemo = buildDemoProject(slug.value)
+    if (builtInDemo) {
+      return { code: 0, message: 'demo', data: builtInDemo }
+    }
+    return $fetch<ApiEnvelope<PublicProject>>(buildDetailUrl(), {
       timeout: 4000,
       retry: 0,
       headers: import.meta.server && requestHeaders.cookie ? { cookie: requestHeaders.cookie } : undefined
-    }),
+    })
+  },
   {
     watch: [slug]
   }
@@ -86,7 +91,9 @@ const hasLoadFailure = computed(
 )
 const demoProject = computed<PublicProject | null>(() => (hasLoadFailure.value ? buildDemoProject(slug.value) : null))
 const project = computed<PublicProject | null>(() => actualProject.value || demoProject.value)
-const usingDemoFallback = computed(() => !actualProject.value && Boolean(demoProject.value))
+const usingDemoFallback = computed(
+  () => (!project.value ? false : (!actualProject.value && Boolean(demoProject.value)) || !PROJECT_UUID_RE.test(project.value.id || ''))
+)
 
 const isNotFound = computed(
   () =>
@@ -782,15 +789,16 @@ useSeoMeta({
                 type="button"
                 class="fc-btn fc-btn-secondary px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                 :class="{ 'favorite-btn-active': favorited }"
-                :disabled="togglingFavorite"
+                :disabled="togglingFavorite || usingDemoFallback"
+                :title="usingDemoFallback ? '内置演示作品暂不支持收藏，欢迎点击「复刻并换模型对比」体验' : undefined"
                 :aria-pressed="favorited"
                 @click="handleToggleFavorite"
               >
                 <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" :fill="favorited ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M3.5 2.5h9a1 1 0 0 1 1 1v10.5l-5.5-3.2L2.5 14V3.5a1 1 0 0 1 1-1z" />
                 </svg>
-                <span>{{ favorited ? '已收藏' : '收藏' }}</span>
-                <span v-if="favoriteCount > 0" class="fc-num ml-0.5">{{ favoriteCount }}</span>
+                <span>{{ usingDemoFallback ? '示例不支持收藏' : favorited ? '已收藏' : '收藏' }}</span>
+                <span v-if="!usingDemoFallback && favoriteCount > 0" class="fc-num ml-0.5">{{ favoriteCount }}</span>
               </button>
               <NuxtLink
                 v-if="project.is_owner && PROJECT_UUID_RE.test(project.id || '')"
